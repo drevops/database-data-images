@@ -3,15 +3,43 @@ name: Release Docker
 on:
   push:
     tags:
-      - '*'
+      - '[0-9]+.[0-9]+.[0-9]+'
+      - '[0-9]+.[0-9]+.[0-9]+-*'
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
+  check-tag:
+    name: Check release tag
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The tag becomes the image tag and part of the asset names.
+      - name: Check release tag
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          [[ "${GITHUB_REF_NAME}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::Tag '${GITHUB_REF_NAME}' is not a version."; exit 1; }
+          git merge-base --is-ancestor "${GITHUB_SHA}" "origin/${DEFAULT_BRANCH}" || { echo "::error::Tag '${GITHUB_REF_NAME}' is not on '${DEFAULT_BRANCH}'."; exit 1; }
+
   push-release-to-registry:
     name: Push release, ${{ matrix.engine }}
+    needs: check-tag
     runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      id-token: write # Sign the image attestation.
+      attestations: write # Record the image attestation.
 
     strategy:
       matrix:
@@ -20,13 +48,12 @@ jobs:
           # until 1 March 2027.
           - engine: mariadb
             dockerfile: mariadb/10.11.Dockerfile
-            images: |
-              drevops/db-data-mariadb-10.11
-              drevops/mariadb-drupal-data
+            image: drevops/db-data-mariadb-10.11
+            legacy_image: drevops/mariadb-drupal-data
           - engine: mysql
             dockerfile: mysql/8.4.Dockerfile
-            images: |
-              drevops/db-data-mysql-8.4
+            image: drevops/db-data-mysql-8.4
+            legacy_image: ''
 
     steps:
       - name: Checkout code
@@ -50,9 +77,14 @@ jobs:
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
         with:
-          images: ${{ matrix.images }}
+          images: |
+            ${{ matrix.image }}
+            ${{ matrix.legacy_image }}
+          # A pre-release tag such as '1.2.3-rc.1' does not move 'latest'.
+          flavor: latest=${{ !contains(github.ref_name, '-') }}
 
       - name: Build and push Docker image
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: ${{ matrix.engine }}
@@ -61,15 +93,39 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           platforms: linux/amd64,linux/arm64
+          provenance: mode=max
+          sbom: true
 
-  upload-seed-scripts:
+      # Private repositories get attestations only on GitHub Enterprise Cloud.
+      - name: Attest Docker image
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: index.docker.io/${{ matrix.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      # The attestation is pushed to each repository that holds the digest.
+      - name: Attest Docker image under the old name
+        if: ${{ !github.event.repository.private && matrix.legacy_image != '' }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: index.docker.io/${{ matrix.legacy_image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+  build-assets:
+    name: Build release assets
+    needs: check-tag
     runs-on: ubuntu-latest
 
-    needs:
-      - push-release-to-registry
-
     permissions:
-      contents: write
+      contents: read
+      id-token: write # Sign the attestation.
+      attestations: write # Record the attestation.
+
+    env:
+      RELEASE_NAME: ${{ github.event.repository.name }}-${{ github.ref_name }}
 
     steps:
       - name: Checkout code
@@ -79,14 +135,149 @@ jobs:
 
       # The 'seed.sh' asset keeps the old download URL working until
       # 1 March 2027.
-      - name: Copy the MariaDB seed script to the old asset name
-        run: cp mariadb/seed.mariadb.sh seed.sh
+      - name: Collect release assets
+        run: |
+          mkdir -p .release
+          cp mariadb/seed.mariadb.sh mysql/seed.mysql.sh .release/
+          cp mariadb/seed.mariadb.sh .release/seed.sh
 
-      - name: Upload seed scripts to release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
+      - name: Generate checksums
+        working-directory: .release
+        run: sha256sum -- * > "${RELEASE_NAME}.sha256"
+
+      - name: Verify checksums
+        working-directory: .release
+        run: sha256sum --check "${RELEASE_NAME}.sha256"
+
+      # Private repositories get attestations only on GitHub Enterprise Cloud.
+      - name: Attest release assets
+        id: attest
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          files: |
-            mariadb/seed.mariadb.sh
-            mysql/seed.mysql.sh
-            seed.sh
-          overwrite: true
+          subject-path: .release/*
+
+      # Scorecard reads provenance from release assets only.
+      - name: Add attestation bundle
+        if: ${{ !github.event.repository.private }}
+        env:
+          BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
+        run: cp "${BUNDLE_PATH}" ".release/${RELEASE_NAME}.intoto.jsonl"
+
+      - name: Verify attestation
+        if: ${{ !github.event.repository.private }}
+        working-directory: .release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for asset in *; do
+            case "${asset}" in *.intoto.jsonl) continue ;; esac
+            gh attestation verify "${asset}" --bundle "${RELEASE_NAME}.intoto.jsonl" --repo "${GITHUB_REPOSITORY}"
+          done
+
+      - name: Upload release assets as an artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-assets
+          path: .release
+          include-hidden-files: true
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    needs:
+      - push-release-to-registry
+      - build-assets
+    runs-on: ubuntu-latest
+
+    permissions:
+      actions: read # Wait for the 'Draft release notes' runs.
+      contents: write # Attach the assets to the release.
+
+    concurrency:
+      group: release-docker
+      cancel-in-progress: false
+
+    steps:
+      - name: Download release assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-assets
+          path: .release
+
+      - name: Attach assets to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # The assets must match the commit the tag points to, and a tag can
+          # move while the images build.
+          tag_sha="$(gh api "repos/${GH_REPO}/commits/${TAG}" --jq .sha)"
+          if [ "${tag_sha}" != "${GITHUB_SHA}" ]; then
+            echo "::error::Tag '${TAG}' now points to ${tag_sha}, not to ${GITHUB_SHA}, which the assets were built from."
+            exit 1
+          fi
+
+          # A running Release Drafter sets its draft's tag back to its own guess.
+          for run in $(gh run list --workflow draft-release-notes.yml --json databaseId,status --jq '.[] | select(.status != "completed") | .databaseId' 2>/dev/null || true); do
+            gh run watch "${run}" > /dev/null || true
+          done
+
+          state="$(gh release view "${TAG}" --json isDraft --jq 'if .isDraft then "draft" else "published" end' || echo 'none')"
+
+          # An immutable release takes no assets once published.
+          if [ "${state}" = 'published' ]; then
+            echo "::error::Release '${TAG}' is already published. Release with a tag push, not with the Publish release button."
+            exit 1
+          fi
+
+          if [ "${state}" = 'none' ]; then
+            # Release Drafter names its draft after the version it guesses,
+            # which can differ from the pushed tag. A draft whose tag exists
+            # already belongs to another release.
+            draft=''
+            for candidate in $(gh release list --json tagName,isDraft --jq '.[] | select(.isDraft) | .tagName'); do
+              if ! gh api "repos/${GH_REPO}/git/ref/tags/${candidate}" > /dev/null 2>&1; then
+                draft="${candidate}"
+                break
+              fi
+            done
+
+            if [ -n "${draft}" ]; then
+              gh release edit "${draft}" --tag "${TAG}" --title "${TAG}"
+              notes="$(gh release view "${TAG}" --json body --jq .body)"
+              printf '%s\n' "${notes//...${draft}/...${TAG}}" > "${RUNNER_TEMP}/notes.md"
+              gh release edit "${TAG}" --notes-file "${RUNNER_TEMP}/notes.md"
+            else
+              gh release create "${TAG}" --title "${TAG}" --generate-notes --draft --verify-tag
+            fi
+          fi
+
+          gh release upload "${TAG}" .release/* --clobber
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          prerelease='false'
+          if [[ "${TAG}" == *-* ]]; then
+            prerelease='true'
+          fi
+
+          # A release for an older version must not take "latest" from a newer one.
+          latest='false'
+          if [ "${prerelease}" = 'false' ]; then
+            if ! tags="$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '.[].tagName')"; then
+              echo '::error::Could not list the published releases.'
+              exit 1
+            fi
+            highest="$(printf '%s\n%s\n' "${tags}" "${TAG}" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+            if [ "${highest}" = "${TAG}" ]; then
+              latest='true'
+            fi
+          fi
+
+          gh release edit "${TAG}" --draft=false --prerelease="${prerelease}" --latest="${latest}" --verify-tag
