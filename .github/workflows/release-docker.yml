@@ -254,7 +254,7 @@ jobs:
             draft=''
             candidates=''
             if [[ "${TAG}" != *-* ]]; then
-              candidates="$(gh release list --json tagName,isDraft --jq '.[] | select(.isDraft) | .tagName')"
+              candidates="$(gh release list --json tagName,isDraft,isPrerelease --jq '.[] | select(.isDraft and (.isPrerelease | not)) | .tagName')"
             fi
 
             for candidate in ${candidates}; do
