@@ -198,6 +198,8 @@ The entrypoint then runs `mariadb-upgrade --force` before the server starts acce
 
 ## Security
 
+The seed script imports your dump into containers on the machine that runs it. It pushes the image with the registry account you're logged in with. The image holds the whole database, so anyone who can pull the image can read the data. Push it to a private repository, or remove personal data first with [sanitization](#sanitizing-the-database).
+
 To report a vulnerability privately, follow [`SECURITY.md`](SECURITY.md). It also lists the versions that get security fixes and shows how to verify a seed script or an image.
 
 ---
