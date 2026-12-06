@@ -241,10 +241,19 @@ jobs:
             # already belongs to another release.
             draft=''
             for candidate in $(gh release list --json tagName,isDraft --jq '.[] | select(.isDraft) | .tagName'); do
-              if ! gh api "repos/${GH_REPO}/git/ref/tags/${candidate}" > /dev/null 2>&1; then
-                draft="${candidate}"
-                break
+              if ref_error="$(gh api "repos/${GH_REPO}/git/ref/tags/${candidate}" 2>&1 > /dev/null)"; then
+                continue
               fi
+
+              # Only a 404 proves the draft is untagged; adopting on any other
+              # error would retag another release's draft.
+              if [[ "${ref_error}" != *'HTTP 404'* ]]; then
+                echo "::error::Could not check whether tag '${candidate}' exists: ${ref_error}"
+                exit 1
+              fi
+
+              draft="${candidate}"
+              break
             done
 
             if [ -n "${draft}" ]; then
@@ -257,7 +266,7 @@ jobs:
             fi
           fi
 
-          gh release upload "${TAG}" .release/* --clobber
+          gh release upload "${TAG}" .release/* --clobber || { echo "::error::Could not attach the assets to release '${TAG}'. If a 'Draft release notes' run retagged the draft, re-run this job."; exit 1; }
 
       - name: Publish the release
         env:
@@ -265,6 +274,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
+          # A Release Drafter run that started after the draft was adopted can
+          # retag it. Re-running this job adopts the draft again.
+          if [ "$(gh release view "${TAG}" --json isDraft --jq .isDraft 2>/dev/null)" != 'true' ]; then
+            echo "::error::No draft release has tag '${TAG}' any more, most likely because a 'Draft release notes' run retagged it. Re-run this job."
+            exit 1
+          fi
+
           prerelease='false'
           if [[ "${TAG}" == *-* ]]; then
             prerelease='true'
