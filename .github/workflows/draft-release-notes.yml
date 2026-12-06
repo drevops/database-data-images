@@ -1,9 +1,9 @@
 name: Draft release notes
 
+# No tag trigger, so a run can't retag the draft that 'Release Docker' is
+# publishing.
 on:
   push:
-    tags:
-      - '*'
     branches:
       - main
 
@@ -58,6 +58,3 @@ jobs:
           tag: ${{ steps.version.outputs.version }}
           name: ${{ steps.version.outputs.version }}
           version: ${{ steps.version.outputs.version }}
-          # A tag run otherwise targets the tag's commit and omits newer changes
-          # on 'main' from the draft.
-          commitish: main
