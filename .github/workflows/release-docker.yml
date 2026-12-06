@@ -12,6 +12,7 @@ jobs:
   check-tag:
     name: Check release tag
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     permissions:
       contents: read
@@ -35,6 +36,7 @@ jobs:
     name: Push release, ${{ matrix.engine }}
     needs: check-tag
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     permissions:
       contents: read
@@ -118,6 +120,7 @@ jobs:
     name: Build release assets
     needs: check-tag
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     permissions:
       contents: read
@@ -189,6 +192,7 @@ jobs:
       - push-release-to-registry
       - build-assets
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     permissions:
       actions: read # Wait for the 'Draft release notes' runs.
@@ -223,8 +227,10 @@ jobs:
           fi
 
           # A running Release Drafter sets its draft's tag back to its own guess.
-          for run in $(gh run list --workflow draft-release-notes.yml --json databaseId,status --jq '.[] | select(.status != "completed") | .databaseId' 2>/dev/null || true); do
-            gh run watch "${run}" > /dev/null || true
+          # A run that GitHub never starts stays queued and can't be cancelled,
+          # so each wait is bounded.
+          for run in $(gh run list --workflow draft-release-notes.yml --commit "${GITHUB_SHA}" --json databaseId,status --jq '.[] | select(.status != "completed") | .databaseId' 2>/dev/null || true); do
+            timeout 600 gh run watch "${run}" > /dev/null || true
           done
 
           state="$(gh release view "${TAG}" --json isDraft --jq 'if .isDraft then "draft" else "published" end' || echo 'none')"
@@ -239,8 +245,14 @@ jobs:
             # Release Drafter names its draft after the version it guesses,
             # which can differ from the pushed tag. A draft whose tag exists
             # already belongs to another release.
+            # A pre-release leaves the draft for the final release.
             draft=''
-            for candidate in $(gh release list --json tagName,isDraft --jq '.[] | select(.isDraft) | .tagName'); do
+            candidates=''
+            if [[ "${TAG}" != *-* ]]; then
+              candidates="$(gh release list --json tagName,isDraft --jq '.[] | select(.isDraft) | .tagName')"
+            fi
+
+            for candidate in ${candidates}; do
               if ref_error="$(gh api "repos/${GH_REPO}/git/ref/tags/${candidate}" 2>&1 > /dev/null)"; then
                 continue
               fi
@@ -258,9 +270,6 @@ jobs:
 
             if [ -n "${draft}" ]; then
               gh release edit "${draft}" --tag "${TAG}" --title "${TAG}"
-              notes="$(gh release view "${TAG}" --json body --jq .body)"
-              printf '%s\n' "${notes//...${draft}/...${TAG}}" > "${RUNNER_TEMP}/notes.md"
-              gh release edit "${TAG}" --notes-file "${RUNNER_TEMP}/notes.md"
             else
               gh release create "${TAG}" --title "${TAG}" --generate-notes --draft --verify-tag
             fi
@@ -299,4 +308,14 @@ jobs:
             fi
           fi
 
-          gh release edit "${TAG}" --draft=false --prerelease="${prerelease}" --latest="${latest}" --verify-tag
+          # Release Drafter ends the compare link with the version it guessed,
+          # which differs from the tag when the draft was adopted, including by
+          # an earlier attempt of this job.
+          notes="$(gh release view "${TAG}" --json body --jq .body)"
+          if [[ "${notes}" =~ /compare/[^[:space:]\)]+\.\.\.[^[:space:]\)]+ ]]; then
+            link="${BASH_REMATCH[0]}"
+            notes="${notes//"${link}"/"${link%...*}...${TAG}"}"
+          fi
+          printf '%s\n' "${notes}" > "${RUNNER_TEMP}/notes.md"
+
+          gh release edit "${TAG}" --notes-file "${RUNNER_TEMP}/notes.md" --draft=false --prerelease="${prerelease}" --latest="${latest}" --verify-tag
