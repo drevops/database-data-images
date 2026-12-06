@@ -9,12 +9,14 @@ on:
     branches:
       - main
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   test:
     name: ${{ matrix.name }}
+
+    permissions:
+      contents: read
 
     strategy:
       fail-fast: false
@@ -110,7 +112,7 @@ jobs:
           ENGINE: ${{ matrix.engine }}
 
       - name: Install BATS dependencies
-        run: npm --prefix tests/bats ci
+        run: npm --prefix tests/bats ci --ignore-scripts
 
       - name: Run BATS tests with code coverage
         if: matrix.container != ''
@@ -162,6 +164,9 @@ jobs:
 
     needs:
       - test
+
+    permissions:
+      contents: read
 
     strategy:
       fail-fast: false

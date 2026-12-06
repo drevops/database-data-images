@@ -14,6 +14,10 @@
 ![GitHub release (latest by date)](https://img.shields.io/github/v/release/drevops/database-data-images)
 ![LICENSE](https://img.shields.io/github/license/drevops/database-data-images)
 ![Renovate](https://img.shields.io/badge/renovate-enabled-green?logo=renovatebot)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/drevops/database-data-images/badge)](https://scorecard.dev/viewer/?uri=github.com/drevops/database-data-images)
+<!-- To show the OpenSSF Best Practices badge, register the project at https://www.bestpractices.dev, replace PROJECT_ID with its ID and move the badge out of this comment.
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/PROJECT_ID/badge)](https://www.bestpractices.dev/projects/PROJECT_ID)
+-->
 
 [![MariaDB Docker Pulls](https://img.shields.io/docker/pulls/drevops/db-data-mariadb-10.11?logo=docker&label=mariadb%20pulls)](https://hub.docker.com/r/drevops/db-data-mariadb-10.11)
 [![MySQL Docker Pulls](https://img.shields.io/docker/pulls/drevops/db-data-mysql-8.4?logo=docker&label=mysql%20pulls)](https://hub.docker.com/r/drevops/db-data-mysql-8.4)
@@ -188,66 +192,13 @@ The entrypoint then runs `mariadb-upgrade --force` before the server starts acce
 
 `FORCE_MYSQL_UPGRADE` is a deprecated alias for `MARIADB_FORCE_UPGRADE`: the entrypoint falls back to it when `MARIADB_FORCE_UPGRADE` is unset or empty, and prints a deprecation notice whenever it has a value.
 
-## Maintenance and releasing
+## Contribute
 
-### Running tests
+[`CONTRIBUTING.md`](CONTRIBUTING.md) lists the commands that install the dependencies and run the linters and tests. [`RELEASING.md`](RELEASING.md) lists the steps to release a version.
 
-Tests run for the host platform by default.
+## Security
 
-```shell
-npm --prefix tests/bats ci
-
-# All tests.
-tests/bats/node_modules/.bin/bats tests/bats --tap
-
-# Individual test files.
-tests/bats/node_modules/.bin/bats tests/bats/image.mariadb.bats --tap
-tests/bats/node_modules/.bin/bats tests/bats/image.mysql.bats --tap
-tests/bats/node_modules/.bin/bats tests/bats/seed.mariadb.bats --tap
-tests/bats/node_modules/.bin/bats tests/bats/seed.mysql.bats --tap
-tests/bats/node_modules/.bin/bats tests/bats/seed-surface.bats --tap
-tests/bats/node_modules/.bin/bats tests/bats/helper.bats --tap
-```
-
-### Versioning
-
-This project uses _Year-Month-Patch_ versioning:
-
-- `YY`: Last two digits of the year, e.g., `23` for 2023.
-- `m`: Numeric month, e.g., April is `4`.
-- `patch`: Patch number for the month, starting at `0`.
-
-Example: `23.4.2` indicates the third patch in April 2023.
-
-Versions follow the versions of the upstream [MariaDB](https://hub.docker.com/r/uselagoon/mariadb-10.11-drupal/tags) and [MySQL](https://hub.docker.com/r/uselagoon/mysql-8.4/tags) images to ease maintenance.
-
-### Releasing
-
-Releases are scheduled to occur at a minimum of once per month.
-
-GitHub Actions builds both images and tags them as follows:
-
-- `YY.m.patch` tag - when release tag is published on GitHub.
-- `latest` - when release tag is published on GitHub.
-- `canary` - on every push to `main` branch
-
-GitHub Actions uploads the `seed.mariadb.sh` and `seed.mysql.sh` scripts as release assets, so you can download them from the latest release.
-
-### Dependencies update
-
-Renovate bot is used to update dependencies. It creates a PR with the changes
-and automatically merges it if CI passes. These changes are then released as
-a `canary` version.
-
-## Contributing
-
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for local development setup and the
-linting and testing commands.
-
-## Updating
-
-To pull the latest infrastructure from the template into this project, ask
-Claude Code to "update scaffold" - see [`AGENTS.md`](AGENTS.md) for details.
+To report a vulnerability privately, follow [`SECURITY.md`](SECURITY.md). It also lists the versions that get security fixes and shows how to verify a seed script or an image.
 
 ---
 _This repository was created using the [Scaffold](https://getscaffold.dev/) project template_
