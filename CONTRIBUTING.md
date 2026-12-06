@@ -4,7 +4,7 @@ Thank you for considering a contribution to this project. This guide covers sett
 
 ## Local setup
 
-You'll need Docker, Node.js, `shfmt` and `shellcheck`. Install the BATS test dependencies:
+You'll need Docker, Node.js, `shfmt`, `shellcheck` and [Goss](https://github.com/goss-org/goss) with its `dgoss` wrapper. Install the BATS test dependencies:
 
 ```shell
 npm --prefix tests/bats ci --ignore-scripts
@@ -17,9 +17,28 @@ shfmt -i 2 -ci -s -d mariadb/seed.mariadb.sh mysql/seed.mysql.sh tests/bats/*.ba
 shellcheck mariadb/seed.mariadb.sh mysql/seed.mysql.sh tests/bats/*.bash tests/bats/*.bats
 ```
 
+## Building
+
+Build each image for the host platform from its Dockerfile:
+
+```shell
+docker build -t drevops/db-data-mariadb-10.11:local -f mariadb/10.11.Dockerfile mariadb
+docker build -t drevops/db-data-mysql-8.4:local -f mysql/8.4.Dockerfile mysql
+```
+
 ## Testing
 
-Tests run for the host platform by default.
+The Goss tests check the structure of each image, such as its files, users and running processes. Build the image under a test tag, then run the tests for its engine:
+
+```shell
+docker build -t gosstestorg/gosstestimage:goss-test-tag -f mariadb/10.11.Dockerfile mariadb
+GOSS_FILES_PATH=tests/dgoss/mariadb dgoss run -i gosstestorg/gosstestimage:goss-test-tag
+
+docker build -t gosstestorg/gosstestimage:goss-test-tag -f mysql/8.4.Dockerfile mysql
+GOSS_FILES_PATH=tests/dgoss/mysql dgoss run -i gosstestorg/gosstestimage:goss-test-tag
+```
+
+The BATS tests build the images, seed them and check the result. They run for the host platform by default.
 
 ```shell
 # All tests.
@@ -43,13 +62,18 @@ The 2 seed scripts are standalone copies, because consumers download a single fi
 Follow these rules for every pull request:
 
 - Open the pull request against `main`.
+- Format and check the shell code with the `shfmt` and `shellcheck` commands in [Linting](#linting).
 - Add tests with every feature and every bug fix. A test for a bug fix fails without the fix.
 - Make every check on the pull request pass. The `main` branch ruleset blocks the merge until they do.
 
-The checks come from these workflows:
+The `main` branch ruleset requires these checks:
 
-- `Test`, which lints the seed scripts and runs the Goss and BATS tests for each engine
-- `Audit`, which scans the workflows with CodeQL
+| Check | Workflow | What it checks |
+|---|---|---|
+| The 6 `Test` jobs, such as `Test MySQL, Arch arm64` | `Test` | Runs the Goss and BATS tests for each engine and architecture; the 2 custom runner jobs also lint the shell code |
+| `Security` and `CodeQL` | `Audit` | Scans the workflows with CodeQL |
+| `Audit` | `Audit` | Runs OpenSSF Scorecard on `main`; skipped on pull requests |
+| `codecov/project` and `codecov/patch` | `Test` | Compares the test coverage with `main` |
 
 To report a security issue, follow [`SECURITY.md`](SECURITY.md) instead of opening a pull request.
 
