@@ -194,9 +194,12 @@ jobs:
       actions: read # Wait for the 'Draft release notes' runs.
       contents: write # Attach the assets to the release.
 
+    # The default queue keeps 1 pending run per group, so a third tag push
+    # would cancel the second release's publish job.
     concurrency:
       group: release-docker
       cancel-in-progress: false
+      queue: max
 
     steps:
       - name: Download release assets
