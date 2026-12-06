@@ -15,9 +15,7 @@
 ![LICENSE](https://img.shields.io/github/license/drevops/database-data-images)
 ![Renovate](https://img.shields.io/badge/renovate-enabled-green?logo=renovatebot)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/drevops/database-data-images/badge)](https://scorecard.dev/viewer/?uri=github.com/drevops/database-data-images)
-<!-- To show the OpenSSF Best Practices badge, register the project at https://www.bestpractices.dev, replace PROJECT_ID with its ID and move the badge out of this comment.
-[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/PROJECT_ID/badge)](https://www.bestpractices.dev/projects/PROJECT_ID)
--->
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17542/badge)](https://www.bestpractices.dev/projects/17542)
 
 [![MariaDB Docker Pulls](https://img.shields.io/docker/pulls/drevops/db-data-mariadb-10.11?logo=docker&label=mariadb%20pulls)](https://hub.docker.com/r/drevops/db-data-mariadb-10.11)
 [![MySQL Docker Pulls](https://img.shields.io/docker/pulls/drevops/db-data-mysql-8.4?logo=docker&label=mysql%20pulls)](https://hub.docker.com/r/drevops/db-data-mysql-8.4)
