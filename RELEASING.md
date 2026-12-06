@@ -29,13 +29,13 @@ A version tag is 3 numbers with an optional suffix, such as `26.12.0` or `26.12.
 | Checksums | Release asset | `database-data-images-TAG.sha256` |
 | Build attestation of the seed scripts | Release asset | `database-data-images-TAG.intoto.jsonl` |
 
-In asset names, `TAG` is the version tag. A tag with a suffix, such as `26.12.0-rc.1`, tags the images with the version only and publishes a pre-release.
+In asset names, `TAG` is the version tag. A tag with a suffix, such as `26.12.0-rc.1`, tags the images with the version only. It publishes a pre-release with its own generated notes and leaves the draft for the final release.
 
 Each image gets a build provenance attestation and a software bill of materials (SBOM). The `.intoto.jsonl` file holds the attestation of the seed scripts: a signed record of the workflow run that produced them. [`SECURITY.md`](SECURITY.md) shows how to verify an asset and an image.
 
 The other workflows publish between releases:
 
-- `Draft release notes` keeps a draft release, with notes for every pull request merged into `main`.
+- `Draft release notes` updates a draft release on every push to `main`, with notes for every pull request merged since the last release.
 - `Test` pushes both images, tagged `canary`, on every push to `main`.
 
 ## Set up the release workflows
