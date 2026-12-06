@@ -167,11 +167,11 @@ Every workflow starts from `permissions: {}` and grants each job only the permis
 - Stops unless the tag is a version and the tagged commit is on the default branch
 - Builds and pushes versioned + `latest` tags of both images to DockerHub, with `provenance: mode=max`, an SBOM and an attestation of the pushed digest; a pre-release tag leaves `latest` alone
 - Collects `seed.mariadb.sh`, `seed.mysql.sh` and a copy of `seed.mariadb.sh` named `seed.sh`, writes and checks `database-data-images-TAG.sha256`, attests the assets, adds the bundle as `database-data-images-TAG.intoto.jsonl` and verifies every asset with `gh attestation verify`
-- Waits up to 10 minutes for each Release Drafter run on the tagged commit, then attaches every asset to Release Drafter's draft, moving the draft to the tag when its guessed version differs; a pre-release tag gets its own release, so the draft stays for the final release
+- Waits up to 10 minutes in total for unfinished Release Drafter runs, then attaches every asset to Release Drafter's draft, moving the draft to the tag when its guessed version differs; a pre-release tag gets its own draft, created as a pre-release so Release Drafter leaves it alone, and the Release Drafter draft stays for the final release
 - Rewrites the notes' compare link to end at the tag and publishes the release in 1 edit; it stops when the release is already published, because an immutable release takes no new assets
 - Every job has a 30-minute timeout
 
-**draft-release-notes.yml** - Runs on pushes to main only, so it can't retag the draft `release-docker.yml` is publishing:
+**draft-release-notes.yml** - Runs on pushes to main only, so a tag push doesn't start a run that retags the draft `release-docker.yml` is publishing:
 - Drafts release notes using release-drafter with CalVer version when the `RELEASE_VERSION_SCHEME` variable is `calver`; the patch number is 1 above the highest existing tag for the month
 
 **assign-author.yml** - Runs when a PR is opened or reopened:

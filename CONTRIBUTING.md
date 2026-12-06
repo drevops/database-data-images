@@ -28,7 +28,7 @@ docker build -t drevops/db-data-mysql-8.4:local -f mysql/8.4.Dockerfile mysql
 
 ## Testing
 
-The Goss tests check the structure of each image, such as its files, users and running processes. Build the image under a test tag, then run the tests for its engine:
+The Goss tests check the structure of each image, such as its files, users and running processes. `dgoss` copies the `goss` binary into the container, so on macOS set `GOSS_PATH` to a Linux build of `goss`. Build the image under a test tag, then run the tests for its engine:
 
 ```shell
 docker build -t gosstestorg/gosstestimage:goss-test-tag -f mariadb/10.11.Dockerfile mariadb
@@ -68,12 +68,13 @@ Follow these rules for every pull request:
 
 The `main` branch ruleset requires these checks:
 
-| Check | Workflow | What it checks |
+| Check | Reported by | What it checks |
 |---|---|---|
-| The 6 `Test` jobs, such as `Test MySQL, Arch arm64` | `Test` | Runs the Goss and BATS tests for each engine and architecture; the 2 custom runner jobs also lint the shell code |
-| `Security` and `CodeQL` | `Audit` | Scans the workflows with CodeQL |
-| `Audit` | `Audit` | Runs OpenSSF Scorecard on `main`; skipped on pull requests |
-| `codecov/project` and `codecov/patch` | `Test` | Compares the test coverage with `main` |
+| The 6 `Test` jobs, such as `Test MySQL, Arch arm64` | `Test` workflow | Runs the Goss and BATS tests for each engine and architecture; the 2 custom runner jobs also lint the shell code |
+| `Security` | `Audit` workflow | Scans the workflows with CodeQL |
+| `CodeQL` | Code scanning | Reports the CodeQL results for the pull request |
+| `Audit` | `Audit` workflow | Runs OpenSSF Scorecard on `main`; skipped on pull requests |
+| `codecov/project` and `codecov/patch` | Codecov | Checks the coverage of the whole project and of the changed lines |
 
 To report a security issue, follow [`SECURITY.md`](SECURITY.md) instead of opening a pull request.
 
