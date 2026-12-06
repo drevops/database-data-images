@@ -228,9 +228,14 @@ jobs:
 
           # A running Release Drafter sets its draft's tag back to its own guess.
           # A run that GitHub never starts stays queued and can't be cancelled,
-          # so each wait is bounded.
-          for run in $(gh run list --workflow draft-release-notes.yml --commit "${GITHUB_SHA}" --json databaseId,status --jq '.[] | select(.status != "completed") | .databaseId' 2>/dev/null || true); do
-            timeout 600 gh run watch "${run}" > /dev/null || true
+          # so all waits share 1 deadline.
+          deadline="$((SECONDS + 600))"
+          for run in $(gh run list --workflow draft-release-notes.yml --json databaseId,status --jq '.[] | select(.status != "completed") | .databaseId' 2>/dev/null || true); do
+            remaining="$((deadline - SECONDS))"
+            if [ "${remaining}" -le 0 ]; then
+              break
+            fi
+            timeout "${remaining}" gh run watch "${run}" > /dev/null || true
           done
 
           state="$(gh release view "${TAG}" --json isDraft --jq 'if .isDraft then "draft" else "published" end' || echo 'none')"
@@ -271,7 +276,13 @@ jobs:
             if [ -n "${draft}" ]; then
               gh release edit "${draft}" --tag "${TAG}" --title "${TAG}"
             else
-              gh release create "${TAG}" --title "${TAG}" --generate-notes --draft --verify-tag
+              # Release Drafter updates the newest draft with a matching
+              # pre-release flag, so a pre-release draft carries the flag.
+              prerelease='false'
+              if [[ "${TAG}" == *-* ]]; then
+                prerelease='true'
+              fi
+              gh release create "${TAG}" --title "${TAG}" --generate-notes --draft --prerelease="${prerelease}" --verify-tag
             fi
           fi
 
@@ -312,7 +323,7 @@ jobs:
           # which differs from the tag when the draft was adopted, including by
           # an earlier attempt of this job.
           notes="$(gh release view "${TAG}" --json body --jq .body)"
-          if [[ "${notes}" =~ /compare/[^[:space:]\)]+\.\.\.[^[:space:]\)]+ ]]; then
+          if [[ "${notes}" =~ \*\*Full\ Changelog\*\*:\ [^[:space:]]*/compare/[^[:space:]\)]+\.\.\.[^[:space:]\)]+ ]]; then
             link="${BASH_REMATCH[0]}"
             notes="${notes//"${link}"/"${link%...*}...${TAG}"}"
           fi

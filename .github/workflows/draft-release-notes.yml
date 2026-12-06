@@ -1,7 +1,7 @@
 name: Draft release notes
 
-# No tag trigger, so a run can't retag the draft that 'Release Docker' is
-# publishing.
+# No tag trigger, so a tag push doesn't start a run that retags the draft
+# 'Release Docker' is publishing.
 on:
   push:
     branches:
