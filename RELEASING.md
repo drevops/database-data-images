@@ -35,7 +35,7 @@ Each image gets a build provenance attestation and a software bill of materials 
 
 The other workflows publish between releases:
 
-- `Draft release notes` keeps a draft release, with notes for every pull request merged into `main`.
+- `Draft release notes` updates a draft release on every push to `main`, with notes for every pull request merged since the last release.
 - `Test` pushes both images, tagged `canary`, on every push to `main`.
 
 ## Set up the release workflows

@@ -28,7 +28,7 @@ docker build -t drevops/db-data-mysql-8.4:local -f mysql/8.4.Dockerfile mysql
 
 ## Testing
 
-The Goss tests check the structure of each image, such as its files, users and running processes. `dgoss` copies the `goss` binary into the container, so on macOS set `GOSS_PATH` to a Linux build of `goss`. Build the image under a test tag, then run the tests for its engine:
+The Goss tests check the structure of each image, such as its files, users and running processes. `dgoss` runs the `goss` binary inside the container, so on macOS set `GOSS_PATH` to a Linux build of `goss` for the image's architecture. Build the image under a test tag, then run the tests for its engine:
 
 ```shell
 docker build -t gosstestorg/gosstestimage:goss-test-tag -f mariadb/10.11.Dockerfile mariadb
