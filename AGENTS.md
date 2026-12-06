@@ -63,7 +63,7 @@ Until 1 March 2027, each release and canary build also pushes the MariaDB image 
 Run all BATS tests:
 
 ```bash
-npm --prefix tests/bats ci
+npm --prefix tests/bats ci --ignore-scripts
 tests/bats/node_modules/.bin/bats tests/bats
 ```
 
@@ -153,6 +153,8 @@ DOCKER_DEFAULT_PLATFORM=linux/arm64 tests/bats/node_modules/.bin/bats tests/bats
 
 ### Workflows
 
+Every workflow starts from `permissions: {}` and grants each job only the permissions it needs, so give any new job its own `permissions` block. Every action is pinned to a full commit SHA, and every checkout uses `persist-credentials: false`.
+
 **test.yml** - Runs on PRs and pushes to main:
 - Runs the test job for each engine on a matrix: native amd64 (`ubuntu-latest`), native arm64 (`ubuntu-24.04-arm`), and amd64 inside the `drevops/ci-runner` container (the "custom runner" jobs)
 - Lints shell scripts with `shfmt` and `shellcheck` (custom runner jobs only)
@@ -161,15 +163,20 @@ DOCKER_DEFAULT_PLATFORM=linux/arm64 tests/bats/node_modules/.bin/bats tests/bats
 - Uploads coverage to Codecov
 - Pushes `canary` tag of both images to DockerHub on main branch
 
-**release-docker.yml** - Runs on Git tags:
-- Builds and pushes versioned + `latest` tags of both images to DockerHub
-- Uploads `seed.mariadb.sh`, `seed.mysql.sh` and a copy of `seed.mariadb.sh` named `seed.sh` as release assets
+**release-docker.yml** - Runs on a pushed bare version tag (`26.12.0` or `26.12.0-rc.1`):
+- Stops unless the tag is a version and the tagged commit is on the default branch
+- Builds and pushes versioned + `latest` tags of both images to DockerHub, with `provenance: mode=max`, an SBOM and an attestation of the pushed digest; a pre-release tag leaves `latest` alone
+- Collects `seed.mariadb.sh`, `seed.mysql.sh` and a copy of `seed.mariadb.sh` named `seed.sh`, writes and checks `database-data-images-TAG.sha256`, attests the assets, adds the bundle as `database-data-images-TAG.intoto.jsonl` and verifies every asset with `gh attestation verify`
+- Attaches every asset to Release Drafter's draft, moving the draft to the tag when its guessed version differs, then publishes the release; it stops when the release is already published, because an immutable release takes no new assets
 
 **draft-release-notes.yml** - Runs on pushes to main and on Git tags:
-- Drafts release notes using release-drafter with CalVer version when the `RELEASE_VERSION_SCHEME` variable is `calver`
+- Drafts release notes using release-drafter with CalVer version when the `RELEASE_VERSION_SCHEME` variable is `calver`; the patch number is 1 above the highest existing tag for the month
 
 **assign-author.yml** - Runs when a PR is opened or reopened:
-- Assigns the PR author to the PR
+- Assigns the PR author to the PR, skipping PRs from forks
+
+**audit.yml** - Runs on PRs, pushes to main, weekly and on branch protection changes:
+- The Audit job runs OpenSSF Scorecard (skipped on PRs) and the Security job runs CodeQL on the workflows; both upload to code scanning
 
 ### Configuration
 
@@ -187,6 +194,15 @@ DOCKER_DEFAULT_PLATFORM=linux/arm64 tests/bats/node_modules/.bin/bats tests/bats
 - The seed scripts require being logged into Docker registry (they push during buildx)
 - Tests run for the host platform unless explicitly configured otherwise
 - Renovate's `github-actions` manager doesn't read workflow matrix values, so a custom regex manager in `renovate.json` tracks the `drevops/ci-runner` image in the `test.yml` matrix; it only matches the `container: <image>:<tag>@<digest>` form, so keep that form when editing the matrix
+- Renovate waits 7 days after a version is published before offering it
+
+## Releasing
+
+`RELEASING.md` describes how to release the project: a pushed version tag starts `release-docker.yml`, which publishes the images, the seed scripts, the checksum file and the attestation bundle. When asked to release a version, follow it. Update it, and the verification steps in `SECURITY.md`, in the same change as any release workflow.
+
+## Security audit
+
+`.github/workflows/audit.yml` runs OpenSSF Scorecard and CodeQL. The results appear under **Security > Code scanning** in the GitHub repository.
 
 ## Updating from the template
 
@@ -212,3 +228,17 @@ invoke it:
 
 The skill directory is fetched on demand and is git-ignored - it is not
 committed to the project.
+
+## Configure the GitHub repository
+
+When you are asked to configure the project's GitHub repository (settings,
+labels or branch protection), run the following command in the project root:
+
+```bash
+curl -fsSL https://getscaffold.dev/install.sh | bash -s -- github
+```
+
+It needs GitHub CLI (`gh`) and a token in `SCAFFOLD_GITHUB_TOKEN`; it never
+uses the logged-in `gh` account. It leaves the project files untouched. Add
+`--dry-run` to print the changes without making them, and run with `--help`
+for the section options.
