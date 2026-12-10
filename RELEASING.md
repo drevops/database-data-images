@@ -49,7 +49,7 @@ The other workflows publish between releases:
 
 `Release Docker` and the canary job sign in to GHCR with the workflow's `GITHUB_TOKEN`, so GHCR needs no secret. The GHCR names start with the repository owner. A new organization package can start out private, and anonymous pulls of a private package fail. After the first push to GHCR, make each package public:
 
-1. Open the `db-data-mariadb-10.11` package on the organization's **Packages** page.
+1. Open the `db-data-mariadb-10.11` package on the organization's [**Packages**](https://github.com/orgs/drevops/packages) page.
 2. Click **Package settings**.
 3. Under **Danger Zone**, click **Change visibility**, select **Public** and confirm.
 4. Confirm that the package page lists `drevops/database-data-images` as its repository.

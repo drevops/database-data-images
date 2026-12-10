@@ -48,14 +48,14 @@ Technically, the majority of the functionality relies on the upstream Lagoon ima
 
 Pick the image that matches the database engine your project runs:
 
-| Engine | Version | Image | Seed script | Architectures |
-|---|---|---|---|---|
-| MariaDB | 10.11 | `drevops/db-data-mariadb-10.11` | `seed.mariadb.sh` | `linux/amd64`, `linux/arm64` |
-| MySQL | 8.4 | `drevops/db-data-mysql-8.4` | `seed.mysql.sh` | `linux/amd64`, `linux/arm64` |
+| Engine | Version | Docker Hub image | GitHub Container Registry image | Seed script | Architectures |
+|---|---|---|---|---|---|
+| MariaDB | 10.11 | [`drevops/db-data-mariadb-10.11`](https://hub.docker.com/r/drevops/db-data-mariadb-10.11) | [`ghcr.io/drevops/db-data-mariadb-10.11`](https://github.com/drevops/database-data-images/pkgs/container/db-data-mariadb-10.11) | `seed.mariadb.sh` | `linux/amd64`, `linux/arm64` |
+| MySQL | 8.4 | [`drevops/db-data-mysql-8.4`](https://hub.docker.com/r/drevops/db-data-mysql-8.4) | [`ghcr.io/drevops/db-data-mysql-8.4`](https://github.com/drevops/database-data-images/pkgs/container/db-data-mysql-8.4) | `seed.mysql.sh` | `linux/amd64`, `linux/arm64` |
 
 We release every month. Each release updates both images under the same version tag, and `latest` points to the newest release. To update, change the tag you use or seed your image again from the newest base image.
 
-GitHub Container Registry carries both images with the same tags and digests as Docker Hub, for every release after `26.12.0`. Add `ghcr.io/` to the image name, as in `ghcr.io/drevops/db-data-mysql-8.4`. In GitHub Actions, pull the images from GitHub Container Registry. Pulls from GitHub-hosted runners stay on GitHub's network and skip the Docker Hub rate limit.
+GitHub Container Registry carries both images with the same tags and digests as Docker Hub, for every release after `26.12.0`. In GitHub Actions, pull the images from GitHub Container Registry. Pulls from GitHub-hosted runners stay on GitHub's network and skip the Docker Hub rate limit.
 
 ## Move from `drevops/mariadb-drupal-data`
 
