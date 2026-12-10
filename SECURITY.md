@@ -57,4 +57,10 @@ Each image carries a build provenance attestation. Check it with [GitHub CLI](ht
 gh attestation verify oci://drevops/db-data-mysql-8.4:TAG --repo drevops/database-data-images
 ```
 
-Replace `TAG` with the image tag. The same command checks `drevops/db-data-mariadb-10.11` and `drevops/mariadb-drupal-data`. A name without a registry resolves to Docker Hub.
+To verify the image on GitHub Container Registry, add the registry to the name:
+
+```bash
+gh attestation verify oci://ghcr.io/drevops/db-data-mysql-8.4:TAG --repo drevops/database-data-images
+```
+
+Replace `TAG` with the image tag. The same commands check `drevops/db-data-mariadb-10.11`, `ghcr.io/drevops/db-data-mariadb-10.11` and `drevops/mariadb-drupal-data`. A name without a registry resolves to Docker Hub.

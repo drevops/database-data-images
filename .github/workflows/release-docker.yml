@@ -40,6 +40,7 @@ jobs:
 
     permissions:
       contents: read
+      packages: write # Push the image to GHCR.
       id-token: write # Sign the image attestation.
       attestations: write # Record the image attestation.
 
@@ -75,12 +76,27 @@ jobs:
           username: ${{ secrets.DOCKER_USER }}
           password: ${{ secrets.DOCKER_PASS }}
 
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # GITHUB_TOKEN can push only to packages of the repository owner, and
+      # GHCR names must be lowercase.
+      - name: Set GHCR image name
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: echo "GHCR_IMAGE_NAME=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE#*/}" >> "${GITHUB_ENV}"
+
       - name: Extract metadata (tags, labels) for Docker
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
         with:
           images: |
             ${{ matrix.image }}
+            ${{ env.GHCR_IMAGE_NAME }}
             ${{ matrix.legacy_image }}
           # A pre-release tag such as '1.2.3-rc.1' does not move 'latest'.
           flavor: latest=${{ !contains(github.ref_name, '-') }}
@@ -99,7 +115,7 @@ jobs:
           sbom: true
 
       # Private repositories get attestations only on GitHub Enterprise Cloud.
-      - name: Attest Docker image
+      - name: Attest Docker Hub image
         if: ${{ !github.event.repository.private }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -108,7 +124,15 @@ jobs:
           push-to-registry: true
 
       # The attestation is pushed to each repository that holds the digest.
-      - name: Attest Docker image under the old name
+      - name: Attest GHCR image
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.GHCR_IMAGE_NAME }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - name: Attest Docker Hub image under the old name
         if: ${{ !github.event.repository.private && matrix.legacy_image != '' }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:

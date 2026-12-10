@@ -55,6 +55,8 @@ Pick the image that matches the database engine your project runs:
 
 We release every month. Each release updates both images under the same version tag, and `latest` points to the newest release. To update, change the tag you use or seed your image again from the newest base image.
 
+GitHub Container Registry carries both images with the same tags and digests as Docker Hub, for every release after `26.12.0`. Add `ghcr.io/` to the image name, as in `ghcr.io/drevops/db-data-mysql-8.4`. In GitHub Actions, pull the images from GitHub Container Registry. Pulls from GitHub-hosted runners stay on GitHub's network and skip the Docker Hub rate limit.
+
 ## Move from `drevops/mariadb-drupal-data`
 
 The `drevops/mariadb-drupal-data` image is an exact copy of `drevops/db-data-mariadb-10.11`, and the `seed.sh` release asset is an exact copy of `seed.mariadb.sh`. We publish both copies until 1 March 2027. After that date, the old image's existing tags still pull, but its `latest` and `canary` tags stop updating. The `releases/latest/download/seed.sh` URL then returns a 404.
@@ -124,6 +126,9 @@ DESTINATION_PLATFORMS=linux/amd64,linux/arm64 ./seed.mysql.sh path/to/db.sql myo
 
 # with a custom base image (e.g., canary)
 BASE_IMAGE=drevops/db-data-mysql-8.4:canary ./seed.mysql.sh path/to/db.sql myorg/myimage:latest
+
+# with the base image from GitHub Container Registry, in GitHub Actions
+BASE_IMAGE=ghcr.io/drevops/db-data-mysql-8.4:latest ./seed.mysql.sh path/to/db.sql myorg/myimage:latest
 ```
 
 By default, the script builds an image for the host platform (`linux/amd64` on Intel hosts, `linux/arm64` on Apple Silicon), so importing, building, and the final test stage all run natively on the machine that invokes it. Multi-platform builds are opt-in via `DESTINATION_PLATFORMS` and require a Docker buildx builder that supports them (Docker Desktop with the containerd image store, or a `docker-container` builder).
