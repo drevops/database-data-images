@@ -22,21 +22,21 @@ A version tag is 3 numbers with an optional suffix, such as `26.12.0` or `26.12.
 
 | What | Where | Tags or names |
 |---|---|---|
-| MariaDB image | `drevops/db-data-mariadb-10.11` on Docker Hub | The version and `latest` |
+| MariaDB image | `drevops/db-data-mariadb-10.11` on Docker Hub and `ghcr.io/drevops/db-data-mariadb-10.11` on GitHub Container Registry (GHCR) | The version and `latest` |
 | Copy of the MariaDB image, until 1 March 2027 | `drevops/mariadb-drupal-data` on Docker Hub | The version and `latest` |
-| MySQL image | `drevops/db-data-mysql-8.4` on Docker Hub | The version and `latest` |
+| MySQL image | `drevops/db-data-mysql-8.4` on Docker Hub and `ghcr.io/drevops/db-data-mysql-8.4` on GHCR | The version and `latest` |
 | Seed scripts | Release assets | `seed.mariadb.sh`, `seed.mysql.sh` and `seed.sh`, a copy of `seed.mariadb.sh` kept until 1 March 2027 |
 | Checksums | Release asset | `database-data-images-TAG.sha256` |
 | Build attestation of the seed scripts | Release asset | `database-data-images-TAG.intoto.jsonl` |
 
 In asset names, `TAG` is the version tag. A tag with a suffix, such as `26.12.0-rc.1`, tags the images with the version only. It publishes a pre-release with its own generated notes and leaves the draft for the final release.
 
-Each image gets a build provenance attestation and a software bill of materials (SBOM). The `.intoto.jsonl` file holds the attestation of the seed scripts: a signed record of the workflow run that produced them. [`SECURITY.md`](SECURITY.md) shows how to verify an asset and an image.
+`Release Docker` pushes 1 build of each image to every name in its row, so every copy has the same digest. Each copy gets a build provenance attestation and a software bill of materials (SBOM), stored in its registry next to the image. The `.intoto.jsonl` file holds the attestation of the seed scripts: a signed record of the workflow run that produced them. [`SECURITY.md`](SECURITY.md) shows how to verify an asset and an image.
 
 The other workflows publish between releases:
 
 - `Draft release notes` updates a draft release on every push to `main`, with notes for every pull request merged since the last release.
-- `Test` pushes both images, tagged `canary`, on every push to `main`.
+- `Test` pushes both images, tagged `canary`, to every name in the table on every push to `main`.
 
 ## Set up the release workflows
 
@@ -46,6 +46,14 @@ The other workflows publish between releases:
 2. On the **Secrets** tab, add a `DOCKER_USER` secret with your Docker Hub username.
 3. Add a `DOCKER_PASS` secret with a Docker Hub access token.
 4. On the **Variables** tab, add a `RELEASE_VERSION_SCHEME` variable with the value `calver`.
+
+`Release Docker` and the canary job sign in to GHCR with the workflow's `GITHUB_TOKEN`, so GHCR needs no secret. The GHCR names start with the repository owner. A new organization package can start out private, and anonymous pulls of a private package fail. After the first push to GHCR, make each package public:
+
+1. Open the `db-data-mariadb-10.11` package on the organization's **Packages** page.
+2. Click **Package settings**.
+3. Under **Danger Zone**, click **Change visibility**, select **Public** and confirm.
+4. Confirm that the package page lists `drevops/database-data-images` as its repository.
+5. Repeat steps 1-4 for the `db-data-mysql-8.4` package.
 
 ## Release a version
 
@@ -74,6 +82,16 @@ To release a version:
 
    ```bash
    gh attestation verify seed.mysql.sh --repo drevops/database-data-images
+   ```
+
+7. Verify the pushed images with the commands in [`SECURITY.md`](SECURITY.md). Then confirm that the GHCR images pull on both architectures without signing in. Replace `26.12.0` with the version you pushed:
+
+   ```bash
+   docker logout ghcr.io
+   docker pull --platform linux/amd64 ghcr.io/drevops/db-data-mysql-8.4:26.12.0
+   docker pull --platform linux/arm64 ghcr.io/drevops/db-data-mysql-8.4:26.12.0
+   docker pull --platform linux/amd64 ghcr.io/drevops/db-data-mariadb-10.11:26.12.0
+   docker pull --platform linux/arm64 ghcr.io/drevops/db-data-mariadb-10.11:26.12.0
    ```
 
 When a job fails on a transient error, such as a Docker Hub timeout, re-run the failed jobs from the run's page. When the cause needs a code change, fix it on `main` and release the next patch version.

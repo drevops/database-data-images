@@ -167,6 +167,7 @@ jobs:
 
     permissions:
       contents: read
+      packages: write # Push the image to GHCR.
 
     strategy:
       fail-fast: false
@@ -176,13 +177,12 @@ jobs:
           # until 1 March 2027.
           - engine: mariadb
             dockerfile: mariadb/10.11.Dockerfile
-            images: |
-              drevops/db-data-mariadb-10.11
-              drevops/mariadb-drupal-data
+            image: drevops/db-data-mariadb-10.11
+            legacy_image: drevops/mariadb-drupal-data
           - engine: mysql
             dockerfile: mysql/8.4.Dockerfile
-            images: |
-              drevops/db-data-mysql-8.4
+            image: drevops/db-data-mysql-8.4
+            legacy_image: ''
 
     steps:
       - name: Checkout code
@@ -202,11 +202,28 @@ jobs:
           username: ${{ secrets.DOCKER_USER }}
           password: ${{ secrets.DOCKER_PASS }}
 
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # GITHUB_TOKEN can push only to packages of the repository owner, and
+      # GHCR names must be lowercase.
+      - name: Set GHCR image name
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: echo "GHCR_IMAGE_NAME=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE#*/}" >> "${GITHUB_ENV}"
+
       - name: Extract metadata (tags, labels) for Docker
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
         with:
-          images: ${{ matrix.images }}
+          images: |
+            ${{ matrix.image }}
+            ${{ env.GHCR_IMAGE_NAME }}
+            ${{ matrix.legacy_image }}
           tags: type=raw,value=canary
 
       - name: Build and push Docker image

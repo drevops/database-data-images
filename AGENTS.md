@@ -11,7 +11,9 @@ This project provides MariaDB and MySQL Docker images for Drupal that capture da
 | MariaDB 10.11 | `mariadb/` | `drevops/db-data-mariadb-10.11` | `uselagoon/mariadb-10.11-drupal` | `mariadb/seed.mariadb.sh` |
 | MySQL 8.4 | `mysql/` | `drevops/db-data-mysql-8.4` | `uselagoon/mysql-8.4` | `mysql/seed.mysql.sh` |
 
-Until 1 March 2027, each release and canary build also pushes the MariaDB image to `drevops/mariadb-drupal-data`, and each release uploads `seed.mariadb.sh` as `seed.sh`.
+Each release and canary build pushes both images to Docker Hub and to GHCR as `ghcr.io/<owner>/<image>` (`ghcr.io/drevops/db-data-mariadb-10.11`, `ghcr.io/drevops/db-data-mysql-8.4`), from 1 build with 1 digest.
+
+Until 1 March 2027, each release and canary build also pushes the MariaDB image to `drevops/mariadb-drupal-data` (Docker Hub only), and each release uploads `seed.mariadb.sh` as `seed.sh`.
 
 **Key Innovation**: Database files are stored as Docker layers rather than volumes, enabling instant database availability without time-consuming imports.
 
@@ -161,11 +163,11 @@ Every workflow starts from `permissions: {}` and grants each job only the permis
 - Runs Goss structural tests
 - Runs BATS tests with code coverage (kcov; coverage collected on the custom runner jobs only)
 - Uploads coverage to Codecov
-- Pushes `canary` tag of both images to DockerHub on main branch
+- Pushes `canary` tag of both images to Docker Hub and GHCR on main branch
 
 **release-docker.yml** - Runs on a pushed bare version tag (`26.12.0` or `26.12.0-rc.1`):
 - Stops unless the tag is a version and the tagged commit is on the default branch
-- Builds and pushes versioned + `latest` tags of both images to DockerHub, with `provenance: mode=max`, an SBOM and an attestation of the pushed digest; a pre-release tag leaves `latest` alone
+- Builds and pushes versioned + `latest` tags of both images to Docker Hub and GHCR, with `provenance: mode=max`, an SBOM and an attestation of the pushed digest in each registry; a pre-release tag leaves `latest` alone
 - Collects `seed.mariadb.sh`, `seed.mysql.sh` and a copy of `seed.mariadb.sh` named `seed.sh`, writes and checks `database-data-images-TAG.sha256`, attests the assets, adds the bundle as `database-data-images-TAG.intoto.jsonl` and verifies every asset with `gh attestation verify`
 - Waits up to 10 minutes in total for unfinished Release Drafter runs, then attaches every asset to Release Drafter's draft, moving the draft to the tag when its guessed version differs; a pre-release tag gets its own draft, created as a pre-release so Release Drafter leaves it alone, and the Release Drafter draft stays for the final release
 - Rewrites the notes' compare link to end at the tag and publishes the release in 1 edit; it stops when the release is already published, because an immutable release takes no new assets
@@ -184,6 +186,7 @@ Every workflow starts from `permissions: {}` and grants each job only the permis
 
 - Multi-platform builds: `linux/amd64,linux/arm64`
 - Required secrets: `DOCKER_USER` (Docker Hub username) and `DOCKER_PASS` (Docker Hub access token)
+- GHCR sign-in uses `GITHUB_TOKEN` through the `packages: write` permission of the release and canary jobs, so it needs no secret; the GHCR name is derived from the repository owner in lowercase, because `GITHUB_TOKEN` can push only to packages of the repository owner
 - Optional secrets: `CODECOV_TOKEN` (the Codecov upload is skipped without it)
 - Required vars: `RELEASE_VERSION_SCHEME` set to `calver`
 - Optional vars: `CI_LINT_IGNORE_FAILURE`, `CI_TEST_IGNORE_FAILURE` (set to '1' to ignore failures)
