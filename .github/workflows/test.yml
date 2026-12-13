@@ -56,14 +56,14 @@ jobs:
             arch: amd64
             os: ubuntu-latest
             # https://hub.docker.com/r/drevops/ci-runner
-            container: drevops/ci-runner:26.12.0@sha256:0f71e8a409750805006ac4285ca1c5633b4e4c1fa5ecb6391379378755bac053
+            container: drevops/ci-runner:26.12.1@sha256:ddb65e189a6c9ee674e0a4115023683a03951426a0f7dcccb17b6fb90362e000
           - name: Test MySQL, Arch amd64, custom runner
             engine: mysql
             dockerfile: mysql/8.4.Dockerfile
             arch: amd64
             os: ubuntu-latest
             # https://hub.docker.com/r/drevops/ci-runner
-            container: drevops/ci-runner:26.12.0@sha256:0f71e8a409750805006ac4285ca1c5633b4e4c1fa5ecb6391379378755bac053
+            container: drevops/ci-runner:26.12.1@sha256:ddb65e189a6c9ee674e0a4115023683a03951426a0f7dcccb17b6fb90362e000
 
     runs-on: ${{ matrix.os }}
 
