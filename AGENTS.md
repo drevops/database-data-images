@@ -203,7 +203,7 @@ Every workflow starts from `permissions: {}` and grants each job only the permis
 - When updating base image version, follow upstream versioning
 - The seed scripts require being logged into Docker registry (they push during buildx)
 - Tests run for the host platform unless explicitly configured otherwise
-- Renovate waits 7 days after a version is published before offering it
+- Renovate waits 3 days after a version is published before offering it
 
 ## Releasing
 

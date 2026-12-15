@@ -85,7 +85,7 @@ Only the project's maintainers need the steps in this section.
 
 ### Update dependencies
 
-Renovate opens a pull request for each dependency update and merges it after CI passes. It waits 7 days after a version is published before it offers the version. The merged updates ship in the `canary` images.
+Renovate opens a pull request for each dependency update and merges it after CI passes. It waits 3 days after a version is published before it offers the version. The merged updates ship in the `canary` images.
 
 ### Update from the template
 
