@@ -4,7 +4,7 @@
 # The upstream image declares the data directory as a VOLUME, which Docker
 # does not export, so a different data directory is used.
 #
-FROM uselagoon/mysql-8.4:26.12.0@sha256:6f74c5ba612f2c643c480c135039129c7fa6c4ee253aa3d54b2bc09abeb1d2dd
+FROM uselagoon/mysql-8.4:26.12.1@sha256:f812c7edfde1483ae33465fdecb15ccd8275c8a22db8dc35a42dabe5158fd9ba
 
 ENV MYSQL_DATA_DIR=/home/db-data \
     MYSQL_DATABASE=drupal \
