@@ -433,25 +433,37 @@ seed_on_machine() {
   ./mysql/seed.mysql.sh "${BUILD_DIR}/db.sql" "myorg/myimage"
 }
 
-@test "Seeding stops when the database checks in a container fail" {
+@test "Database checks in a container require the system tables and any imported table" {
   mock_docker="$(mock_command "docker")"
+  # The system tables check prints TEST_SYSTEM_TABLES and the import check
+  # prints TEST_TABLES. The 'docker cp' mock copies nothing, so seeding that
+  # passes both checks stops later in Stage 1.
+  mock_set_side_effect "${mock_docker}" - <<'EOF'
+if [ "${1}" = "run" ]; then
+  echo "fake-container"
+elif [[ "$*" == *"SHOW TABLES FROM"* ]]; then
+  echo "${TEST_SYSTEM_TABLES}"
+elif [[ "$*" == *"SHOW TABLES;"* ]]; then
+  echo "${TEST_TABLES}"
+fi
+EOF
 
   cp "${BATS_TEST_DIRNAME}/fixtures/db.sql" "${BUILD_DIR}/db.sql"
 
-  # Columns: the output of every Docker call and the expected output. The
-  # system tables check looks for 'user_variables', and the import check
-  # looks for 'users'.
+  # Columns: the tables the system tables check and the import check list,
+  # and the expected output.
   # shellcheck disable=SC2034
   TEST_CASES=(
-    "no-tables" "Database system tables are not present in container no-tables"
-    "user_variables" "Imported database does not exist in container user_variables"
+    "" "users" "Database system tables are not present in container fake-container"
+    "user_variables" "" "Imported database does not exist in container fake-container"
+    "user_variables" "users" "Imported database exists."
+    "user_variables" "categories" "Imported database exists."
   )
-  dataprovider_run "seed_with_docker_output" 2
+  dataprovider_run "seed_with_tables" 3
 }
 
-seed_with_docker_output() {
-  mock_set_output "${mock_docker}" "${1}"
-  ./mysql/seed.mysql.sh "${BUILD_DIR}/db.sql" "myorg/myimage"
+seed_with_tables() {
+  TEST_SYSTEM_TABLES="${1}" TEST_TABLES="${2}" ./mysql/seed.mysql.sh "${BUILD_DIR}/db.sql" "myorg/myimage"
 }
 
 @test "Seeding stops when a system table checksum is NULL" {
