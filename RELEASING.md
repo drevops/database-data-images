@@ -98,13 +98,13 @@ To release a version:
    git push origin 26.12.0
    ```
 
-3. On the **Actions** tab, open the `Release Docker` run for the tag. Confirm that every job passes.
+3. On the **Actions** tab, open the `Release Docker` run for the tag. When the run shows **Review deployments**, click it, select `release` and click **Approve and deploy**. Confirm that every job passes.
 4. On the **Releases** page, confirm that the release for the tag is published and carries every asset in [What a release publishes](#what-a-release-publishes).
 5. Optional: Edit the release title or notes. The workflow titles the release with the tag.
-6. Download `seed.mysql.sh` from the release and verify its attestation:
+6. Download `seed.mysql.sh` from the release and verify its attestation. Replace `26.12.0` with the version you pushed:
 
    ```bash
-   gh attestation verify seed.mysql.sh --repo drevops/database-data-images
+   gh attestation verify seed.mysql.sh --repo drevops/database-data-images --cert-identity-regex '^https://github\.com/(?i:drevops/database-data-images)/\.github/workflows/release-docker\.yml@refs/tags/\Q26.12.0\E$'
    ```
 
 7. Verify the pushed images with the commands in [`SECURITY.md`](SECURITY.md). Then confirm that the GHCR images pull on both architectures without signing in. Replace `26.12.0` with the version you pushed:
