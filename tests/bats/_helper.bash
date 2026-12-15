@@ -20,7 +20,7 @@ setup() {
 
   bats_load_library bats-helpers
 
-  setup_mock
+  mock_setup
 
   CUR_DIR="$(pwd)"
   export CUR_DIR
@@ -31,7 +31,7 @@ setup() {
   fixture_prepare_dir "${BUILD_DIR}"
 
   # Copy code at the last commit.
-  export BATS_FIXTURE_EXPORT_CODEBASE_ENABLED=1
+  export BATS_HELPERS_FIXTURE_EXPORT_CODEBASE_ENABLED=1
   fixture_export_codebase "${BUILD_DIR}" "${CUR_DIR}"
 
   # LCOV_EXCL_START

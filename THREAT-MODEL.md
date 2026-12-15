@@ -43,7 +43,7 @@ Consumers run the images as local development and CI databases, with production 
 - invariants:
   - I1 Every workflow starts from `permissions: {}`, and each job grants only its own permissions. Enforced: `.github/workflows/*.yml` top-level and per-job `permissions`.
   - I2 Every action and the `drevops/ci-runner` matrix image are pinned to a full commit SHA or digest, and every checkout sets `persist-credentials: false`. Enforced: `.github/workflows/*.yml` `uses:` and `container:` lines.
-  - I3 A job checks every executable it downloads against a pinned SHA-256 before running it. Enforced: `.github/workflows/test.yml` step `Install Goss`.
+  - I3 A job checks every downloaded executable, or the archive that holds it, against a pinned SHA-256 before running it. Enforced: `.github/workflows/test.yml` step `Install Goss`.
   - I4 A release runs only for a version tag whose commit is on the default branch. Enforced: `.github/workflows/release-docker.yml` job `check-tag` (`git merge-base --is-ancestor`).
   - I5 The checksum file lists the 3 seed scripts (`seed.mariadb.sh`, `seed.mysql.sh`, `seed.sh`). `gh attestation verify` checks those scripts and the checksum file before the workflow attaches them. The `.intoto.jsonl` bundle is the attestation itself and appears in neither check. Enforced: `.github/workflows/release-docker.yml` steps `Generate checksums`, `Verify checksums` and `Verify attestation`.
   - I6 GHCR pushes use `GITHUB_TOKEN` with `packages: write`. The test job pushes only to `db-data-test`, and only the release and canary jobs push the published images. Enforced: `.github/workflows/test.yml` jobs `test` and `push-canary-to-registry`, `.github/workflows/release-docker.yml`.
