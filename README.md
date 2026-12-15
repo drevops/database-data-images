@@ -139,6 +139,28 @@ The destination image can be on any registry, like `ghcr.io/myorg/myimage:latest
 
 Note that you should already be logged in to the registry as the seed script will be pushing an image as a part of `docker buildx` process.
 
+## Spread a large database across layers
+
+The seed script stores each database file in the image once, and spreads the files across several image layers. Docker pulls up to 3 layers of an image at a time by default, so a large database pulls faster from several layers than from 1.
+
+`DB_LAYERS` sets the number of layers:
+
+- `auto`, the default, uses 1 layer for every `DB_LAYER_SIZE` bytes of database files, from 1 to 8 layers. `DB_LAYER_SIZE` defaults to `536870912` (512 MiB).
+- A number from 1 to 64 sets the count for any database size.
+
+```shell
+# 1 layer per 512 MiB of database files, from 1 to 8 layers
+./seed.mysql.sh path/to/db.sql myorg/myimage:latest
+
+# 1 layer per 256 MiB of database files, from 1 to 8 layers
+DB_LAYER_SIZE=268435456 ./seed.mysql.sh path/to/db.sql myorg/myimage:latest
+
+# 4 layers
+DB_LAYERS=4 ./seed.mysql.sh path/to/db.sql myorg/myimage:latest
+```
+
+The script places the largest files first, each in the layer with the fewest bytes so far, and prints the size of each layer. It can't split a file, so a database held mostly in 1 table gets 1 large layer. A layer that gets no files is left out of the image.
+
 ## Sanitizing the database
 
 Set `SANITIZE_PROCEED=1`, and the seed script runs the SQL queries from `SANITIZE_FILE` against the imported database before it captures the database into the image. It's the place to replace personal data and to empty the tables developers don't need, like logs, sessions and caches:
