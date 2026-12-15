@@ -209,7 +209,7 @@ Every workflow starts from `permissions: {}` and grants each job only the permis
 
 `RELEASING.md` describes how to release the project: a pushed version tag starts `release-docker.yml`, which publishes the images, the seed scripts, the checksum file and the attestation bundle. When asked to release a version, follow it. Update it, and the verification steps in `SECURITY.md`, in the same change as any release workflow.
 
-Every job that publishes a release uses the `release` environment, which only version tags can deploy to and a reviewer must approve. Keep it that way in any new or changed release workflow.
+Every job that reads a release secret or pushes a release image uses the `release` environment, which only version tags can deploy to and a reviewer must approve. A job that publishes the release without a secret, such as `publish`, depends on such a job through `needs`, so it runs only after the approval. Keep it that way in any new or changed release workflow.
 
 ## Security audit
 
