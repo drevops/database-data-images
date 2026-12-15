@@ -12,6 +12,47 @@ on:
 permissions: {}
 
 jobs:
+  lint:
+    name: Lint
+
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Update the checksums with the versions: they are the GitHub release
+      # asset digests of the 'linux.x86_64.tar.gz' ShellCheck archive and the
+      # 'linux_amd64' shfmt binary.
+      - name: Install ShellCheck and shfmt
+        run: |
+          SHELLCHECK_VERSION=0.12.0
+          SHELLCHECK_SHA256=11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e
+          SHFMT_VERSION=3.15.0
+          SHFMT_SHA256=f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41
+          SHELLCHECK_ARCHIVE="${RUNNER_TEMP}/shellcheck.tar.gz"
+          mkdir -p "${HOME}/bin"
+          curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.gz" -o "${SHELLCHECK_ARCHIVE}"
+          curl -fsSL "https://github.com/mvdan/sh/releases/download/v${SHFMT_VERSION}/shfmt_v${SHFMT_VERSION}_linux_amd64" -o "${HOME}/bin/shfmt"
+          printf '%s  %s\n' "${SHELLCHECK_SHA256}" "${SHELLCHECK_ARCHIVE}" "${SHFMT_SHA256}" "${HOME}/bin/shfmt" | sha256sum --check --strict -
+          tar -xzf "${SHELLCHECK_ARCHIVE}" -C "${HOME}/bin" --strip-components=1 "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
+          chmod +rx "${HOME}/bin/shellcheck" "${HOME}/bin/shfmt"
+          "${HOME}/bin/shellcheck" --version
+          "${HOME}/bin/shfmt" --version
+
+      # The runner image ships its own ShellCheck, so call the pinned binaries
+      # by path.
+      - name: Lint shell scripts
+        run: |
+          "${HOME}/bin/shfmt" -i 2 -ci -s -d mariadb/seed.mariadb.sh mysql/seed.mysql.sh tests/bats/*.bash tests/bats/*.bats
+          "${HOME}/bin/shellcheck" mariadb/seed.mariadb.sh mysql/seed.mysql.sh tests/bats/*.bash tests/bats/*.bats
+        continue-on-error: ${{ vars.CI_LINT_IGNORE_FAILURE == '1' }}
+
   test:
     name: ${{ matrix.name }}
 
@@ -28,63 +69,33 @@ jobs:
             dockerfile: mariadb/10.11.Dockerfile
             arch: amd64
             os: ubuntu-latest
-            container: ''
+            coverage: true
           - name: Test MariaDB, Arch arm64
             engine: mariadb
             dockerfile: mariadb/10.11.Dockerfile
             arch: arm64
             os: ubuntu-24.04-arm
-            container: ''
+            coverage: false
           - name: Test MySQL, Arch amd64
             engine: mysql
             dockerfile: mysql/8.4.Dockerfile
             arch: amd64
             os: ubuntu-latest
-            container: ''
+            coverage: true
           - name: Test MySQL, Arch arm64
             engine: mysql
             dockerfile: mysql/8.4.Dockerfile
             arch: arm64
             os: ubuntu-24.04-arm
-            container: ''
-          # The custom runner jobs validate the containerised CI environment
-          # that consumer projects run the seeding in. Linting and coverage
-          # run only in these jobs because the ci-runner image bundles shfmt
-          # and kcov.
-          - name: Test MariaDB, Arch amd64, custom runner
-            engine: mariadb
-            dockerfile: mariadb/10.11.Dockerfile
-            arch: amd64
-            os: ubuntu-latest
-            # https://hub.docker.com/r/drevops/ci-runner
-            container: drevops/ci-runner:26.12.1@sha256:ddb65e189a6c9ee674e0a4115023683a03951426a0f7dcccb17b6fb90362e000
-          - name: Test MySQL, Arch amd64, custom runner
-            engine: mysql
-            dockerfile: mysql/8.4.Dockerfile
-            arch: amd64
-            os: ubuntu-latest
-            # https://hub.docker.com/r/drevops/ci-runner
-            container: drevops/ci-runner:26.12.1@sha256:ddb65e189a6c9ee674e0a4115023683a03951426a0f7dcccb17b6fb90362e000
+            coverage: false
 
     runs-on: ${{ matrix.os }}
 
-    container: ${{ matrix.container }}
-
     steps:
-      - name: Configure Git safe directory
-        run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
-
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-
-      - name: Lint shell scripts
-        if: matrix.container != ''
-        run: |
-          shfmt -i 2 -ci -s -d mariadb/seed.mariadb.sh mysql/seed.mysql.sh tests/bats/*.bash tests/bats/*.bats
-          shellcheck mariadb/seed.mariadb.sh mysql/seed.mysql.sh tests/bats/*.bash tests/bats/*.bats
-        continue-on-error: ${{ vars.CI_LINT_IGNORE_FAILURE == '1' }}
 
       # Update the checksums with GOSS_VERSION: they are the published
       # 'goss_<version>_SHA256SUMS' and 'dgoss.sha256' assets of that release.
@@ -126,32 +137,45 @@ jobs:
       - name: Install BATS dependencies
         run: npm --prefix tests/bats ci --ignore-scripts
 
-      - name: Run BATS tests with code coverage
-        if: matrix.container != ''
+      # kcov publishes no binaries, and Ubuntu doesn't package it. Update the
+      # checksum with KCOV_VERSION: it is the SHA-256 of the GitHub source
+      # archive of that tag.
+      - name: Install kcov
+        if: matrix.coverage
         run: |
-          export TEST_DOCKER_REPOSITORY="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/db-data-test"
-          echo "${GITHUB_TOKEN}" | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
-          kcov --include-pattern=.sh,.bash --bash-parse-files-in-dir=. --exclude-pattern=vendor,node_modules,coverage "$(pwd)/coverage" tests/bats/node_modules/.bin/bats tests/bats/helper.bats tests/bats/seed-surface.bats "tests/bats/image.${ENGINE}.bats" "tests/bats/seed.${ENGINE}.bats"
-        shell: bash
-        continue-on-error: ${{ vars.CI_TEST_IGNORE_FAILURE == '1' }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ENGINE: ${{ matrix.engine }}
+          KCOV_VERSION=43
+          KCOV_SHA256=4cbba86af11f72de0c7514e09d59c7927ed25df7cebdad087f6d3623213b95bf
+          KCOV_ARCHIVE="${RUNNER_TEMP}/kcov.tar.gz"
+          KCOV_SOURCE="${RUNNER_TEMP}/kcov"
+          curl -fsSL "https://github.com/SimonKagstrom/kcov/archive/refs/tags/v${KCOV_VERSION}.tar.gz" -o "${KCOV_ARCHIVE}"
+          printf '%s  %s\n' "${KCOV_SHA256}" "${KCOV_ARCHIVE}" | sha256sum --check --strict -
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends binutils-dev cmake libcurl4-openssl-dev libdw-dev libiberty-dev libssl-dev ninja-build zlib1g-dev
+          mkdir -p "${KCOV_SOURCE}"
+          tar -xzf "${KCOV_ARCHIVE}" -C "${KCOV_SOURCE}" --strip-components=1
+          cmake -S "${KCOV_SOURCE}" -B "${KCOV_SOURCE}/build" -G Ninja -DCMAKE_INSTALL_PREFIX="${HOME}/.local"
+          cmake --build "${KCOV_SOURCE}/build"
+          cmake --install "${KCOV_SOURCE}/build"
+          "${HOME}/.local/bin/kcov" --version
 
       - name: Run BATS tests
-        if: matrix.container == ''
         run: |
           export TEST_DOCKER_REPOSITORY="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/db-data-test"
           echo "${GITHUB_TOKEN}" | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
-          tests/bats/node_modules/.bin/bats tests/bats/helper.bats tests/bats/seed-surface.bats "tests/bats/image.${ENGINE}.bats" "tests/bats/seed.${ENGINE}.bats"
+          bats_command=(tests/bats/node_modules/.bin/bats tests/bats/helper.bats tests/bats/seed-surface.bats "tests/bats/image.${ENGINE}.bats" "tests/bats/seed.${ENGINE}.bats")
+          if [ "${COVERAGE}" = "true" ]; then
+            bats_command=("${HOME}/.local/bin/kcov" --include-pattern=.sh,.bash --bash-parse-files-in-dir=. --exclude-pattern=vendor,node_modules,coverage "$(pwd)/coverage" "${bats_command[@]}")
+          fi
+          "${bats_command[@]}"
         shell: bash
         continue-on-error: ${{ vars.CI_TEST_IGNORE_FAILURE == '1' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ENGINE: ${{ matrix.engine }}
+          COVERAGE: ${{ matrix.coverage }}
 
       - name: Upload coverage report as an artifact
-        if: matrix.container != ''
+        if: matrix.coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ github.job }}-${{ matrix.engine }}-code-coverage-report
@@ -160,7 +184,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload coverage report to Codecov
-        if: matrix.container != '' && env.CODECOV_TOKEN != ''
+        if: matrix.coverage && env.CODECOV_TOKEN != ''
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
         with:
           directory: coverage
@@ -175,6 +199,7 @@ jobs:
     runs-on: ubuntu-latest
 
     needs:
+      - lint
       - test
 
     # The Docker Hub credentials are secrets of this environment, which only
