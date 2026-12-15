@@ -27,7 +27,7 @@ Consumers run the images as local development and CI databases, with production 
 - W2 A release publishes an image or a seed script that the release workflow didn't build from a commit on `main`, or that lacks its checksum and attestation. Where: S1. Why: consumers verify releases with them. (assumed)
 - W3 With `SANITIZE_PROCEED=1`, unsanitized values from the dump reach the captured image's data files, redo log or binary log. Where: S2, S3. Why: it exposes A3. (assumed)
 - W4 Data from P3 inside a dump runs a command or changes accounts during seeding. Where: S2. Why: dumps come from production. (assumed)
-- W5 Passwords or dump contents reach P4 through logs, or reach other local users through files left on the seeding host. Where: S2, S3. Why: it exposes A3 and A4. (assumed)
+- W5 Passwords or dump contents reach P4 through logs, or reach other local users through files left on the seeding host, including members of the host group of `TMP_STRUCTURE_DIR` (`staff` on macOS). Where: S2, S3. Why: it exposes A3 and A4. (assumed)
 
 ## Not wanted
 
@@ -53,13 +53,13 @@ Consumers run the images as local development and CI databases, with production 
 ### S2 Seed scripts
 - paths: `mariadb/seed.mariadb.sh`, `mysql/seed.mysql.sh`
 - reached by: P3 (through the dump), P5
-- input: the SQL dump, `SANITIZE_FILE`, environment variables and the destination image name.
+- input: the SQL dump, `SANITIZE_FILE`, environment variables and the destination image name. `DB_LAYERS` (`auto` or 1 to 64) and `DB_LAYER_SIZE` (1 to 16 digits) are checked before they reach arithmetic or the generated Dockerfile.
 - invariants:
   - I7 Sanitization queries run in a separate container, and the captured container imports only that container's export. Enforced: `mariadb/seed.mariadb.sh` and `mysql/seed.mysql.sh`, the `SANITIZE_PROCEED` block before Stage 2.
   - I8 Seeding stops when the dump or the sanitization queries change accounts, grants or other tables in the `mysql` system database. Enforced: `checksum_system_tables` in both seed scripts.
   - I9 The seed script writes the sanitized export under `umask 077` and removes it before the image build. Enforced: both seed scripts, the `mysqldump` export and the `rm -f "${TMP_SANITIZED_DB_FILE}"` that follows it.
   - I10 Dump contents reach the server only through `mysql` on standard input, and a shell never evaluates them. Enforced: `import_db` in both seed scripts.
-- sinks: `docker exec ... mysql`, `docker cp` to `TMP_STRUCTURE_DIR`, `docker buildx build --push`.
+- sinks: `docker exec ... mysql`, `docker cp` to `TMP_STRUCTURE_DIR`, `chmod -R g+rwX` on `TMP_STRUCTURE_DIR`, `docker buildx build --push`. The image gets group 0 from `COPY --chown=mysql:0`, with no `RUN` after the copy.
 
 ### S3 Images
 - paths: `mariadb/10.11.Dockerfile`, `mariadb/entrypoint.bash`, `mysql/8.4.Dockerfile`, `mysql/disable-binlog.cnf`
