@@ -63,6 +63,9 @@ load _helper
   assert_success
   assert_output_contains "users"
 
+  # The fixture is smaller than DB_LAYER_SIZE, so 'auto' uses 1 layer.
+  assert_database_layers "${destination_image}" 1
+
   substep "Assert that the data was captured as imported without sanitization."
   run docker exec --user 1000 "${cid}" /usr/bin/mysql -e "SELECT mail FROM users_field_data WHERE uid = 1;" drupal
   assert_success
@@ -127,8 +130,8 @@ assert_upgrade_on_request() {
   # script's `DESTINATION_PLATFORMS` to keep test-environment image builds
   # separate from the seeding process.
   export DESTINATION_PLATFORMS="${BUILDX_PLATFORMS}"
-  substep "Run database seeding script for ${destination_image} from the base image ${BASE_IMAGE} for destination platform(s) ${DESTINATION_PLATFORMS}."
-  ./mariadb/seed.mariadb.sh "${file}" "${destination_image}" >&3
+  substep "Run database seeding script for ${destination_image} from the base image ${BASE_IMAGE} for destination platform(s) ${DESTINATION_PLATFORMS} in 3 layers."
+  DB_LAYERS=3 ./mariadb/seed.mariadb.sh "${file}" "${destination_image}" >&3
   assert_file_not_exists .dockerignore.bak
 
   substep "Start container from the seeded image ${destination_image}."
@@ -141,6 +144,13 @@ assert_upgrade_on_request() {
   run docker exec --user 1000 "${cid}" /usr/bin/mysql -e "USE drupal; SHOW TABLES;" drupal
   assert_success
   assert_output_contains "users"
+
+  substep "Assert that the data spread across layers is readable."
+  run docker exec --user 1000 "${cid}" /usr/bin/mysql -e "SELECT mail FROM users_field_data WHERE uid = 1;" drupal
+  assert_success
+  assert_output_contains "admin@example.com"
+
+  assert_database_layers "${destination_image}" 3
 
   assert_upgrade_on_request "${cid}" "${destination_image}"
 }
@@ -304,7 +314,7 @@ seed_with_destination() {
   mock_set_side_effect "${mock_docker}" - <<'EOF'
 case "${1}" in
   run) echo "fake-container" ;;
-  cp) mkdir -p .db-structure/mysql ;;
+  cp) mkdir -p .db-structure/layer-1/mysql ;;
   *) echo "user_variables users" ;;
 esac
 EOF
@@ -554,4 +564,79 @@ EOF
   assert_output_contains "Fake container log line."
   assert_output_contains "No logs available to display."
   assert_file_contains ".logs/fake-container.log" "Fake container log line."
+}
+
+@test "Database files are spread across image layers by size" {
+  mock_docker="$(mock_command "docker")"
+  mock_docker_database_files "${mock_docker}"
+
+  cp "${BATS_TEST_DIRNAME}/fixtures/db.sql" "${BUILD_DIR}/db.sql"
+
+  substep "Assert that the layers and their sizes are reported."
+  run env DB_LAYERS=2 ./mariadb/seed.mariadb.sh "${BUILD_DIR}/db.sql" "myorg/myimage"
+  assert_success
+  assert_output_contains "Layer 1: 5000 bytes in 3 files."
+  assert_output_contains "Layer 2: 5000 bytes in 2 files."
+  assert_output_contains "Spread 10000 bytes of database files across 2 image layer(s)."
+
+  # Columns: the DB_LAYERS and DB_LAYER_SIZE values and the expected files of
+  # each layer and Dockerfile. An empty value leaves the default.
+  # shellcheck disable=SC2034
+  TEST_CASES=(
+    "" "" "1=drupal/a b.ibd,drupal/cache.ibd,drupal/node.ibd,drupal/users.ibd,mysql/empty.ibd copies=1 other=0 empty-dir=layer-1 group-rw=yes dirs=770"
+    "1" "" "1=drupal/a b.ibd,drupal/cache.ibd,drupal/node.ibd,drupal/users.ibd,mysql/empty.ibd copies=1 other=0 empty-dir=layer-1 group-rw=yes dirs=770"
+    "2" "" "1=drupal/a b.ibd,drupal/node.ibd,mysql/empty.ibd 2=drupal/cache.ibd,drupal/users.ibd copies=1,2 other=0 empty-dir=layer-1 group-rw=yes dirs=770"
+    "3" "" "1=drupal/node.ibd 2=drupal/users.ibd,mysql/empty.ibd 3=drupal/a b.ibd,drupal/cache.ibd copies=1,2,3 other=0 empty-dir=layer-1 group-rw=yes dirs=770"
+    "8" "" "1=drupal/node.ibd 2=drupal/users.ibd 3=drupal/cache.ibd 4=drupal/a b.ibd 5=mysql/empty.ibd copies=1,2,3,4,5 other=0 empty-dir=layer-1 group-rw=yes dirs=770"
+    "auto" "10000" "1=drupal/a b.ibd,drupal/cache.ibd,drupal/node.ibd,drupal/users.ibd,mysql/empty.ibd copies=1 other=0 empty-dir=layer-1 group-rw=yes dirs=770"
+    "auto" "4000" "1=drupal/node.ibd 2=drupal/users.ibd,mysql/empty.ibd 3=drupal/a b.ibd,drupal/cache.ibd copies=1,2,3 other=0 empty-dir=layer-1 group-rw=yes dirs=770"
+    "auto" "3000" "1=drupal/node.ibd 2=drupal/users.ibd 3=drupal/cache.ibd 4=drupal/a b.ibd,mysql/empty.ibd copies=1,2,3,4 other=0 empty-dir=layer-1 group-rw=yes dirs=770"
+    "auto" "1" "1=drupal/node.ibd 2=drupal/users.ibd 3=drupal/cache.ibd 4=drupal/a b.ibd 5=mysql/empty.ibd copies=1,2,3,4,5 other=0 empty-dir=layer-1 group-rw=yes dirs=770"
+  )
+  dataprovider_run "seed_mariadb_with_layers" 3 assert_output
+}
+
+seed_mariadb_with_layers() {
+  seed_with_layers ./mariadb/seed.mariadb.sh "${1}" "${2}"
+}
+
+@test "Layer settings are validated before seeding starts" {
+  # Every Docker call fails, so seeding stops after printing its settings.
+  mock_docker="$(mock_command "docker")"
+  mock_set_status "${mock_docker}" 1
+
+  cp "${BATS_TEST_DIRNAME}/fixtures/db.sql" "${BUILD_DIR}/db.sql"
+
+  substep "Assert that an invalid layer count stops seeding before any Docker call."
+  run env DB_LAYERS=0 ./mariadb/seed.mariadb.sh "${BUILD_DIR}/db.sql" "myorg/myimage"
+  assert_failure
+  assert_output_contains "DB_LAYERS should be 'auto' or a number from 1 to 64."
+  assert_equal "0" "$(mock_get_call_num "${mock_docker}")"
+
+  # Columns: the DB_LAYERS and DB_LAYER_SIZE values and the expected output.
+  # An empty value leaves the default.
+  # shellcheck disable=SC2034
+  TEST_CASES=(
+    "" "" "Started database seeding."
+    "1" "" "Started database seeding."
+    "64" "" "Started database seeding."
+    "auto" "1" "Started database seeding."
+    "auto" "9999999999999999" "Started database seeding."
+    "0" "" "DB_LAYERS should be 'auto' or a number from 1 to 64."
+    "-1" "" "DB_LAYERS should be 'auto' or a number from 1 to 64."
+    "04" "" "DB_LAYERS should be 'auto' or a number from 1 to 64."
+    "65" "" "DB_LAYERS should be 'auto' or a number from 1 to 64."
+    "100" "" "DB_LAYERS should be 'auto' or a number from 1 to 64."
+    "1.5" "" "DB_LAYERS should be 'auto' or a number from 1 to 64."
+    "AUTO" "" "DB_LAYERS should be 'auto' or a number from 1 to 64."
+    "auto" "0" "DB_LAYER_SIZE should be a positive number of bytes."
+    "auto" "-1" "DB_LAYER_SIZE should be a positive number of bytes."
+    "auto" "512M" "DB_LAYER_SIZE should be a positive number of bytes."
+    "auto" "10000000000000000" "DB_LAYER_SIZE should be a positive number of bytes."
+  )
+  dataprovider_run "seed_mariadb_with_layer_settings" 3
+}
+
+seed_mariadb_with_layer_settings() {
+  DB_LAYERS="${1}" DB_LAYER_SIZE="${2}" ./mariadb/seed.mariadb.sh "${BUILD_DIR}/db.sql" "myorg/myimage"
 }
