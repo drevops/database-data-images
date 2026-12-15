@@ -29,6 +29,20 @@ load _helper
   substep "Build and push a fresh base image tagged with ${BASE_IMAGE}."
   docker buildx build --platform "${BUILDX_PLATFORMS}" --load --push --no-cache -t "${BASE_IMAGE}" -f mysql/8.4.Dockerfile mysql
 
+  step "Assert seeding stops before building the image when the dump creates no tables."
+
+  echo "SET NAMES utf8mb4;" >"${BUILD_DIR}/no-tables.sql"
+  run ./mysql/seed.mysql.sh "${BUILD_DIR}/no-tables.sql" "${destination_image}"
+  assert_failure
+  assert_output_contains "Imported database does not exist in container"
+  assert_output_not_contains "Imported database exists."
+  assert_output_not_contains "Stage 2: Build image"
+
+  substep "Assert that the container holding the imported database was removed."
+  run docker ps --all --quiet --filter "ancestor=${BASE_IMAGE}"
+  assert_success
+  assert_output ""
+
   step "Assert seeding works."
 
   # The test's `BUILDX_PLATFORMS` is named differently from the seeding
