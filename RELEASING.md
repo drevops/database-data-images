@@ -40,12 +40,35 @@ The other workflows publish between releases:
 
 ## Set up the release workflows
 
-`Release Docker` signs in to Docker Hub with 2 repository secrets, and `Draft release notes` names its draft from a repository variable. To add them:
+`Release Docker` and the canary job of `Test` sign in to Docker Hub with the `DOCKER_USER` and `DOCKER_PASS` secrets of 2 environments. Only version tags can deploy to the `release` environment, and only `main` can deploy to the `canary` environment. A collaborator who pushes a branch whose workflow uses either environment gets no credentials. To set them up:
 
-1. In the repository, open **Settings > Secrets and variables > Actions**.
-2. On the **Secrets** tab, add a `DOCKER_USER` secret with your Docker Hub username.
-3. Add a `DOCKER_PASS` secret with a Docker Hub access token.
-4. On the **Variables** tab, add a `RELEASE_VERSION_SCHEME` variable with the value `calver`.
+1. Create the `release` environment for version tags and the `canary` environment for `main`:
+
+   ```bash
+   gh api -X PUT repos/drevops/database-data-images/environments/release -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+   gh api -X POST repos/drevops/database-data-images/environments/release/deployment-branch-policies -f name='*.*.*' -f type=tag
+   gh api -X PUT repos/drevops/database-data-images/environments/canary -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+   gh api -X POST repos/drevops/database-data-images/environments/canary/deployment-branch-policies -f name=main -f type=branch
+   ```
+
+2. Under **Settings > Environments > release**, add the maintainers under **Required reviewers**. Each release then waits for a maintainer's approval before it reads the credentials.
+3. Store your Docker Hub username and a Docker Hub access token in both environments. Each command prompts for its value:
+
+   ```bash
+   gh secret set DOCKER_USER --env release --repo drevops/database-data-images
+   gh secret set DOCKER_PASS --env release --repo drevops/database-data-images
+   gh secret set DOCKER_USER --env canary --repo drevops/database-data-images
+   gh secret set DOCKER_PASS --env canary --repo drevops/database-data-images
+   ```
+
+4. Delete any `DOCKER_USER` or `DOCKER_PASS` repository secret. Every job reads repository secrets, so the environments protect the credentials only after the repository copies are gone:
+
+   ```bash
+   gh secret delete DOCKER_USER --repo drevops/database-data-images
+   gh secret delete DOCKER_PASS --repo drevops/database-data-images
+   ```
+
+5. Under **Settings > Secrets and variables > Actions**, on the **Variables** tab, add a `RELEASE_VERSION_SCHEME` variable with the value `calver`. `Draft release notes` names its draft from it.
 
 `Release Docker` and the canary job sign in to GHCR with the workflow's `GITHUB_TOKEN`, so GHCR needs no secret. The GHCR names start with the repository owner. A new organization package can start out private, and anonymous pulls of a private package fail. After the first push to GHCR, make each package public:
 

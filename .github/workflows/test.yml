@@ -17,6 +17,7 @@ jobs:
 
     permissions:
       contents: read
+      packages: write # Push the seeding test images to GHCR.
 
     strategy:
       fail-fast: false
@@ -126,25 +127,25 @@ jobs:
       - name: Run BATS tests with code coverage
         if: matrix.container != ''
         run: |
-          echo "${DOCKER_PASS}" | docker login --username "${DOCKER_USER}" --password-stdin
+          export TEST_DOCKER_REPOSITORY="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/db-data-test"
+          echo "${GITHUB_TOKEN}" | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
           kcov --include-pattern=.sh,.bash --bash-parse-files-in-dir=. --exclude-pattern=vendor,node_modules,coverage "$(pwd)/coverage" tests/bats/node_modules/.bin/bats tests/bats/helper.bats tests/bats/seed-surface.bats "tests/bats/image.${ENGINE}.bats" "tests/bats/seed.${ENGINE}.bats"
         shell: bash
         continue-on-error: ${{ vars.CI_TEST_IGNORE_FAILURE == '1' }}
         env:
-          DOCKER_USER: ${{ secrets.DOCKER_USER }}
-          DOCKER_PASS: ${{ secrets.DOCKER_PASS }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ENGINE: ${{ matrix.engine }}
 
       - name: Run BATS tests
         if: matrix.container == ''
         run: |
-          echo "${DOCKER_PASS}" | docker login --username "${DOCKER_USER}" --password-stdin
+          export TEST_DOCKER_REPOSITORY="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/db-data-test"
+          echo "${GITHUB_TOKEN}" | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
           tests/bats/node_modules/.bin/bats tests/bats/helper.bats tests/bats/seed-surface.bats "tests/bats/image.${ENGINE}.bats" "tests/bats/seed.${ENGINE}.bats"
         shell: bash
         continue-on-error: ${{ vars.CI_TEST_IGNORE_FAILURE == '1' }}
         env:
-          DOCKER_USER: ${{ secrets.DOCKER_USER }}
-          DOCKER_PASS: ${{ secrets.DOCKER_PASS }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ENGINE: ${{ matrix.engine }}
 
       - name: Upload coverage report as an artifact
@@ -173,6 +174,10 @@ jobs:
 
     needs:
       - test
+
+    # The Docker Hub credentials are secrets of this environment, which only
+    # the default branch can deploy to.
+    environment: canary
 
     permissions:
       contents: read

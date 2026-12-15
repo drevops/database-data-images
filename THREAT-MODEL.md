@@ -17,7 +17,7 @@ Consumers run the images as local development and CI databases, with production 
 - P6 Maintainer: has write access and pushes release tags. Controls: the repository, its secrets and its variables. Trusted for: everything in this repository.
 
 ## Assets
-- A1 Docker Hub credentials (`DOCKER_USER`, `DOCKER_PASS`): they push the release, `latest` and `canary` tags that consumers pull.
+- A1 Docker Hub credentials (`DOCKER_USER`, `DOCKER_PASS`), secrets of the `release` and `canary` environments: they push the release, `latest` and `canary` tags that consumers pull.
 - A2 Published images and release assets: a tampered image or seed script runs in every consumer's CI and local environment.
 - A3 Unsanitized consumer data: the dump holds the personal data of site users, and sanitization keeps it out of the captured image.
 - A4 Database passwords that an operator sets in place of the public defaults.
@@ -46,7 +46,8 @@ Consumers run the images as local development and CI databases, with production 
   - I3 A job checks every executable it downloads against a pinned SHA-256 before running it. Enforced: `.github/workflows/test.yml` step `Install Goss`.
   - I4 A release runs only for a version tag whose commit is on the default branch. Enforced: `.github/workflows/release-docker.yml` job `check-tag` (`git merge-base --is-ancestor`).
   - I5 The checksum file lists the 3 seed scripts (`seed.mariadb.sh`, `seed.mysql.sh`, `seed.sh`). `gh attestation verify` checks those scripts and the checksum file before the workflow attaches them. The `.intoto.jsonl` bundle is the attestation itself and appears in neither check. Enforced: `.github/workflows/release-docker.yml` steps `Generate checksums`, `Verify checksums` and `Verify attestation`.
-  - I6 Only the release and canary jobs push to GHCR, with `GITHUB_TOKEN` and `packages: write`. Enforced: `.github/workflows/test.yml` job `push-canary-to-registry`, `.github/workflows/release-docker.yml`.
+  - I6 GHCR pushes use `GITHUB_TOKEN` with `packages: write`. The test job pushes only to `db-data-test`, and only the release and canary jobs push the published images. Enforced: `.github/workflows/test.yml` jobs `test` and `push-canary-to-registry`, `.github/workflows/release-docker.yml`.
+  - I14 Only jobs in the `release` environment (version tags, required reviewers) and the `canary` environment (`main`) read the Docker Hub credentials, and the repository holds no copy of them. Enforced: the `environment:` keys in `.github/workflows/release-docker.yml` and `.github/workflows/test.yml`, and the environments' deployment policies.
 - sinks: `docker login`, `docker/build-push-action` pushes, `gh release` edits, scripts run on the runner.
 
 ### S2 Seed scripts

@@ -185,8 +185,9 @@ Every workflow starts from `permissions: {}` and grants each job only the permis
 ### Configuration
 
 - Multi-platform builds: `linux/amd64,linux/arm64`
-- Required secrets: `DOCKER_USER` (Docker Hub username) and `DOCKER_PASS` (Docker Hub access token)
-- GHCR sign-in uses `GITHUB_TOKEN` through the `packages: write` permission of the release and canary jobs, so it needs no secret; the GHCR name is derived from the repository owner in lowercase, because `GITHUB_TOKEN` can push only to packages of the repository owner
+- Required secrets: `DOCKER_USER` (Docker Hub username) and `DOCKER_PASS` (Docker Hub access token). Both live in the `release` environment (version tags only, with required reviewers) and the `canary` environment (`main` only), never as repository secrets. `RELEASING.md` has the setup.
+- GHCR sign-in uses `GITHUB_TOKEN` through the `packages: write` permission of the test, release and canary jobs, so it needs no secret; the GHCR name is derived from the repository owner in lowercase, because `GITHUB_TOKEN` can push only to packages of the repository owner
+- The seeding tests in CI push to `ghcr.io/<owner>/db-data-test`, so the test job holds no Docker Hub credential
 - Optional secrets: `CODECOV_TOKEN` (the Codecov upload is skipped without it)
 - Required vars: `RELEASE_VERSION_SCHEME` set to `calver`
 - Optional vars: `CI_LINT_IGNORE_FAILURE`, `CI_TEST_IGNORE_FAILURE` (set to '1' to ignore failures)
