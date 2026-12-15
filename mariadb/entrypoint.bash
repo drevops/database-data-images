@@ -120,7 +120,7 @@ if [ "$1" = 'mysqld' -a -z "$wantHelp" ]; then
 
     if [ "$MARIADB_ROOT_PASSWORD" = "" ]; then
       MARIADB_ROOT_PASSWORD=`pwgen 16 1`
-      echo "[i] MySQL root Password: $MARIADB_ROOT_PASSWORD"
+      echo "[i] MySQL root password generated and written to ${MARIADB_DATA_DIR:-/var/lib/mysql}/.my.cnf"
     fi
 
     MARIADB_DATABASE=${MARIADB_DATABASE:-""}
@@ -146,14 +146,14 @@ EOF
       echo "[i] Creating database: $MARIADB_DATABASE"
       echo "CREATE DATABASE IF NOT EXISTS \`$MARIADB_DATABASE\` ;" >> $tfile
       if [ "$MARIADB_USER" != "" ]; then
-        echo "[i] Creating user: $MARIADB_USER with password $MARIADB_PASSWORD"
+        echo "[i] Creating user: $MARIADB_USER"
         echo "GRANT ALL ON \`$MARIADB_DATABASE\`.* to '$MARIADB_USER'@'%' IDENTIFIED BY '$MARIADB_PASSWORD';" >> $tfile
       fi
     fi
 
 
-    cat $tfile
-    cat $tfile | mysql -v -u root
+    # The SQL holds the root and user passwords, so it is not printed.
+    cat $tfile | mysql -u root
     rm -v -f $tfile
 
     echo "[client]" >> ${MARIADB_DATA_DIR:-/var/lib/mysql}/.my.cnf
