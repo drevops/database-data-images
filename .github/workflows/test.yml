@@ -85,12 +85,21 @@ jobs:
           shellcheck mariadb/seed.mariadb.sh mysql/seed.mysql.sh tests/bats/*.bash tests/bats/*.bats
         continue-on-error: ${{ vars.CI_LINT_IGNORE_FAILURE == '1' }}
 
+      # Update the checksums with GOSS_VERSION: they are the published
+      # '.sha256' assets of that release.
       - name: Install Goss
         run: |
           GOSS_VERSION=v0.4.9
+          DGOSS_SHA256=7ee35d6ccbe1440eb2a08984a43e8b3742f2e849abdc0d7384ac08de55682d7c
+          case "${GOSS_ARCH}" in
+            amd64) GOSS_SHA256=87dd36cfa1b8b50554e6e2ca29168272e26755b19ba5438341f7c66b36decc19 ;;
+            arm64) GOSS_SHA256=14fd24ac08236559f4809e6a627792d1b947ed98654bba1662ef1d6122d77e18 ;;
+            *) echo "No Goss checksum for architecture ${GOSS_ARCH}." >&2; exit 1 ;;
+          esac
           mkdir -p "${HOME}/bin"
           curl -fsSL "https://github.com/goss-org/goss/releases/download/${GOSS_VERSION}/goss-linux-${GOSS_ARCH}" -o "${HOME}/bin/goss"
           curl -fsSL "https://github.com/goss-org/goss/releases/download/${GOSS_VERSION}/dgoss" -o "${HOME}/bin/dgoss"
+          printf '%s  %s\n' "${GOSS_SHA256}" "${HOME}/bin/goss" "${DGOSS_SHA256}" "${HOME}/bin/dgoss" | sha256sum --check --strict -
           chmod +rx "${HOME}/bin/goss" "${HOME}/bin/dgoss"
           "${HOME}/bin/goss" --version
         env:
