@@ -2,8 +2,10 @@
     "permissions": {
         "allow": [
             "Bash(tests/bats/node_modules/.bin/bats:*)",
-            "Bash(docker build:*)",
-            "Bash(docker run:*)"
+            "Bash(docker build -t drevops/db-data-mariadb-10.11:local -f mariadb/10.11.Dockerfile mariadb)",
+            "Bash(docker build -t drevops/db-data-mysql-8.4:local -f mysql/8.4.Dockerfile mysql)",
+            "Bash(docker build -t gosstestorg/gosstestimage:goss-test-tag -f mariadb/10.11.Dockerfile mariadb)",
+            "Bash(docker build -t gosstestorg/gosstestimage:goss-test-tag -f mysql/8.4.Dockerfile mysql)"
         ]
     }
 }
