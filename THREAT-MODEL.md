@@ -10,7 +10,7 @@ Consumers run the images as local development and CI databases, with production 
 
 ## Principals
 - P1 External contributor: opens a pull request from a fork. Controls: the PR branch, its title and its body. Trusted for: nothing. The test workflow uses `pull_request`, so fork PR runs get no repository secrets.
-- P2 Upstream publisher: publishes the base images (`uselagoon/*`), the GitHub Actions, the `drevops/ci-runner` image, the Goss release and the BATS npm packages. Controls: the bytes it publishes. Trusted for: the content of the version or digest that this repository pins.
+- P2 Upstream publisher: publishes the base images (`uselagoon/*`), the GitHub Actions, the `koalaman/shellcheck` and `mvdan/shfmt` images, the Goss release, the kcov source archive, the Ubuntu packages that build kcov and the BATS npm packages. Controls: the bytes it publishes. Trusted for: the content of the version or digest that this repository pins.
 - P3 Site user of a consumer: writes content that lands in the consumer's production database and so in the SQL dump. Controls: values inside the dump's rows. Trusted for: nothing.
 - P4 Log reader: reads container output or CI job logs and holds no database or registry credentials (assumed). Controls: nothing. Trusted for: nothing.
 - P5 Consumer operator: runs a seed script with their own dump, `SANITIZE_FILE`, environment variables and `BASE_IMAGE`, and pushes to their own registry. Controls: every input of the seed script. Trusted for: their own images and registry.
@@ -39,11 +39,11 @@ Consumers run the images as local development and CI databases, with production 
 ### S1 CI and release pipeline
 - paths: `.github/workflows/*.yml`, `.github/release-drafter.yml`, `renovate.json`
 - reached by: P1, P2, P6
-- input: PR branches and titles from P1; actions, runner images, the Goss release and npm packages from P2; pushes to `main` and version tags from P6.
+- input: PR branches and titles from P1; actions, the ShellCheck and shfmt images, the Goss and kcov downloads and npm packages from P2; pushes to `main` and version tags from P6.
 - invariants:
   - I1 Every workflow starts from `permissions: {}`, and each job grants only its own permissions. Enforced: `.github/workflows/*.yml` top-level and per-job `permissions`.
-  - I2 Every action and the `drevops/ci-runner` matrix image are pinned to a full commit SHA or digest, and every checkout sets `persist-credentials: false`. Enforced: `.github/workflows/*.yml` `uses:` and `container:` lines.
-  - I3 A job checks every downloaded executable, or the archive that holds it, against a pinned SHA-256 before running it. Enforced: `.github/workflows/test.yml` step `Install Goss`.
+  - I2 Every action is pinned to a full commit SHA, every image a workflow runs with `docker run` is pinned to a digest, and every checkout sets `persist-credentials: false`. Enforced: `.github/workflows/*.yml` `uses:` lines and `.github/workflows/lint.yml` `docker run` lines.
+  - I3 A job checks every downloaded executable, or the archive that holds it or its source, against a pinned SHA-256 before building or running it. The kcov build dependencies come from the runner's Ubuntu archive, which apt checks against its signed metadata instead. Enforced: `.github/workflows/test.yml` steps `Install Goss` and `Install kcov`.
   - I4 A release runs only for a version tag whose commit is on the default branch. Enforced: `.github/workflows/release-docker.yml` job `check-tag` (`git merge-base --is-ancestor`).
   - I5 The checksum file lists the 3 seed scripts (`seed.mariadb.sh`, `seed.mysql.sh`, `seed.sh`). `gh attestation verify` checks those scripts and the checksum file before the workflow attaches them. The `.intoto.jsonl` bundle is the attestation itself and appears in neither check. Enforced: `.github/workflows/release-docker.yml` steps `Generate checksums`, `Verify checksums` and `Verify attestation`.
   - I6 GHCR pushes use `GITHUB_TOKEN` with `packages: write`. The test job pushes only to `db-data-test`, and only the release and canary jobs push the published images. Enforced: `.github/workflows/test.yml` jobs `test` and `push-canary-to-registry`, `.github/workflows/release-docker.yml`.

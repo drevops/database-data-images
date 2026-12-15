@@ -155,15 +155,19 @@ DOCKER_DEFAULT_PLATFORM=linux/arm64 tests/bats/node_modules/.bin/bats tests/bats
 
 ### Workflows
 
-Every workflow starts from `permissions: {}` and grants each job only the permissions it needs, so give any new job its own `permissions` block. Every action is pinned to a full commit SHA, and every checkout uses `persist-credentials: false`.
+Every workflow starts from `permissions: {}` and grants each job only the permissions it needs, so give any new job its own `permissions` block. Every action is pinned to a full commit SHA, every image a workflow runs with `docker run` is pinned to a digest, and every checkout uses `persist-credentials: false`.
 
 **test.yml** - Runs on PRs and pushes to main:
-- Runs the test job for each engine on a matrix: native amd64 (`ubuntu-latest`), native arm64 (`ubuntu-24.04-arm`), and amd64 inside the `drevops/ci-runner` container (the "custom runner" jobs)
-- Lints shell scripts with `shfmt` and `shellcheck` (custom runner jobs only)
+- Runs the test job for each engine on native amd64 (`ubuntu-latest`) and native arm64 (`ubuntu-24.04-arm`) runners
 - Runs Goss structural tests
-- Runs BATS tests with code coverage (kcov; coverage collected on the custom runner jobs only)
-- Uploads coverage to Codecov
+- Runs BATS tests, with kcov code coverage on the amd64 jobs; kcov is built from a pinned, checksummed source archive, because it has no release binaries or Ubuntu package
+- Uploads coverage as an artifact and to Codecov
+- Renovate doesn't track the pinned Goss and kcov versions, because a new version needs new checksums; the comment on each install step says where to find them
 - Pushes `canary` tag of both images to Docker Hub and GHCR on main branch
+
+**lint.yml** - Runs on PRs and pushes to main:
+- The Lint job runs `shfmt` and `shellcheck` on the seed scripts and the BATS tests from the `mvdan/shfmt` and `koalaman/shellcheck` Docker images, each pinned to a tag and digest
+- Renovate doesn't track the 2 images, because they're run with `docker run`
 
 **release-docker.yml** - Runs on a pushed bare version tag (`26.12.0` or `26.12.0-rc.1`):
 - Stops unless the tag is a version and the tagged commit is on the default branch
@@ -199,7 +203,6 @@ Every workflow starts from `permissions: {}` and grants each job only the permis
 - When updating base image version, follow upstream versioning
 - The seed scripts require being logged into Docker registry (they push during buildx)
 - Tests run for the host platform unless explicitly configured otherwise
-- Renovate's `github-actions` manager doesn't read workflow matrix values, so a custom regex manager in `renovate.json` tracks the `drevops/ci-runner` image in the `test.yml` matrix; it only matches the `container: <image>:<tag>@<digest>` form, so keep that form when editing the matrix
 - Renovate waits 7 days after a version is published before offering it
 
 ## Releasing
