@@ -110,6 +110,88 @@ wait_mysql() {
   fi
 }
 
+# Asserts that the image in the first argument holds the database files in the
+# number of layers in the second argument, above the base image layers, and
+# that every file has group 0 with group read and write.
+assert_database_layers() {
+  local image="${1?Missing image}"
+  local count="${2?Missing layer count}"
+
+  substep "Assert that the database files are in ${count} layer(s) on top of the base image."
+  local history
+  history="$(docker history --no-trunc --format '{{.CreatedBy}}' "${image}")"
+  assert_equal "${count}" "$(echo "${history}" | grep -c "/home/db-data/")"
+  assert_equal "${count}" "$(echo "${history}" | head -n "${count}" | grep -c "COPY .*\.db-structure/layer-[0-9]*/ /home/db-data/")"
+
+  substep "Assert that every database file has group 0 with group read and write."
+  run docker run --rm --user 0 --entrypoint find "${image}" /home/db-data "(" ! -group 0 -o -type f ! -perm -g+rw ")" -print
+  assert_success
+  assert_output ""
+}
+
+# Sets the Docker mock in the argument to let seeding finish. 'docker cp'
+# creates 5 database files of 4000, 3000, 2000, 1000 and 0 bytes and an empty
+# directory, and 'docker buildx' saves its Dockerfile to Dockerfile.seed.
+mock_docker_database_files() {
+  mock_set_side_effect "${1}" - <<'EOF'
+case "${1}" in
+  run) echo "fake-container" ;;
+  cp)
+    mkdir -p .db-structure/layer-1/mysql .db-structure/layer-1/drupal/empty
+    head -c 4000 /dev/zero >.db-structure/layer-1/drupal/node.ibd
+    head -c 3000 /dev/zero >.db-structure/layer-1/drupal/users.ibd
+    head -c 2000 /dev/zero >.db-structure/layer-1/drupal/cache.ibd
+    head -c 1000 /dev/zero >".db-structure/layer-1/drupal/a b.ibd"
+    touch .db-structure/layer-1/mysql/empty.ibd
+    ;;
+  buildx) cat >Dockerfile.seed ;;
+  *) echo "user_variables users" ;;
+esac
+EOF
+}
+
+# Runs the seed script in the first argument with the DB_LAYERS and
+# DB_LAYER_SIZE values in the other arguments, then prints the files of each
+# layer, the layers the Dockerfile copies, the count of other Dockerfile
+# lines, and whether the permissions match those set by '/bin/fix-permissions'.
+seed_with_layers() {
+  rm -rf .db-structure Dockerfile.seed
+
+  if ! DB_LAYERS="${2}" DB_LAYER_SIZE="${3}" "${1}" "${BUILD_DIR}/db.sql" "myorg/myimage" >/dev/null 2>&1; then
+    echo "seeding failed"
+    return
+  fi
+
+  local summary=""
+  local dir
+  for dir in .db-structure/layer-*; do
+    summary+="${dir##*/layer-}=$(cd "${dir}" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | paste -sd, -) "
+  done
+
+  local copies
+  copies="$(sed -n 's|^COPY --chown=mysql:0 \.db-structure/layer-\([0-9]*\)/ /home/db-data/$|\1|p' Dockerfile.seed | paste -sd, -)"
+
+  local other_lines
+  other_lines="$(grep -c -v -e '^ARG BASE_IMAGE$' -e '^FROM ' -e '^COPY --chown=mysql:0 ' Dockerfile.seed || true)"
+
+  local empty_dir="missing"
+  if [ -d .db-structure/layer-1/drupal/empty ]; then
+    empty_dir="layer-1"
+  fi
+
+  local group_rw="yes"
+  if [ -n "$(find .db-structure -type f ! -perm -g+rw)" ]; then
+    group_rw="no"
+  fi
+
+  local dirs="770"
+  if [ -n "$(find .db-structure -mindepth 1 -path .db-structure/layer-1 -prune -o -type d ! -perm 770 -print)" ]; then
+    dirs="other"
+  fi
+
+  echo "${summary}copies=${copies} other=${other_lines} empty-dir=${empty_dir} group-rw=${group_rw} dirs=${dirs}"
+}
+
 host_platform() {
   case "$(uname -m)" in
     x86_64) echo "linux/amd64" ;;

@@ -65,6 +65,15 @@ LOG_DIR="${LOG_DIR:-.logs}"
 
 TMP_STRUCTURE_DIR="${TMP_STRUCTURE_DIR:-.db-structure}"
 
+# Number of image layers the database files are spread across: 'auto' or a
+# number from 1 to 64. Docker pulls several layers of an image at once, so a
+# large database pulls faster from several layers than from 1.
+DB_LAYERS="${DB_LAYERS:-auto}"
+
+# Bytes of database files per layer when DB_LAYERS is 'auto', which uses at
+# least 1 and at most 8 layers.
+DB_LAYER_SIZE="${DB_LAYER_SIZE:-536870912}"
+
 TMP_SANITIZED_DB_FILE="${TMP_SANITIZED_DB_FILE:-.db-sanitized.sql}"
 
 LOG_IS_VERBOSE="${LOG_IS_VERBOSE:-}"
@@ -86,6 +95,9 @@ note() { printf "       %s\n" "${1}"; }
 [ "${SANITIZE_PROCEED}" = "1" ] && [ -e "${TMP_SANITIZED_DB_FILE}" ] && fail "Sanitized database export file ${TMP_SANITIZED_DB_FILE} already exists; remove it or set TMP_SANITIZED_DB_FILE to another path." && exit 1
 [ "${BASE_IMAGE##*/}" = "${BASE_IMAGE}" ] && fail "${BASE_IMAGE} should be in a format myorg/myimage." && exit 1
 [ "${DESTINATION_IMAGE##*/}" = "${DESTINATION_IMAGE}" ] && fail "${DESTINATION_IMAGE} should be in a format myorg/myimage." && exit 1
+# Docker limits an image to 127 layers, and the base image holds some of them.
+[ "${DB_LAYERS}" != "auto" ] && { [[ ! ${DB_LAYERS} =~ ^[1-9][0-9]?$ ]] || [ "${DB_LAYERS}" -gt 64 ]; } && fail "DB_LAYERS should be 'auto' or a number from 1 to 64." && exit 1
+[[ ! ${DB_LAYER_SIZE} =~ ^[1-9][0-9]{0,15}$ ]] && fail "DB_LAYER_SIZE should be a positive number of bytes." && exit 1
 
 restore_dockerignore() {
   # A bare 'return' run from the EXIT trap returns the trap's failure status.
@@ -255,7 +267,7 @@ rm -Rf "${LOG_DIR}" >/dev/null
 mkdir -p "${LOG_DIR}" >/dev/null
 
 rm -Rf "${TMP_STRUCTURE_DIR}" >/dev/null
-mkdir -p "${TMP_STRUCTURE_DIR}" >/dev/null
+mkdir -p "${TMP_STRUCTURE_DIR}/layer-1" >/dev/null
 
 if [ -n "${DOCKER_DEFAULT_PLATFORM}" ]; then
   note "Source platform architecture: ${DOCKER_DEFAULT_PLATFORM}"
@@ -360,23 +372,91 @@ docker stop -t 600 "${cid}" >/dev/null
 pass "Stopped the database server."
 
 task "Copy expanded database files to host"
-docker cp "${cid}":/home/db-data/. "${TMP_STRUCTURE_DIR}/" >/dev/null
-[ ! -d "${TMP_STRUCTURE_DIR}/mysql" ] && fail "Unable to copy expanded database files to host" && ls -al "${TMP_STRUCTURE_DIR}" && exit 1
+docker cp "${cid}":/home/db-data/. "${TMP_STRUCTURE_DIR}/layer-1/" >/dev/null
+[ ! -d "${TMP_STRUCTURE_DIR}/layer-1/mysql" ] && fail "Unable to copy expanded database files to host" && ls -al "${TMP_STRUCTURE_DIR}/layer-1" && exit 1
 pass "Copied expanded database files to host"
 
 stop_container "${cid}"
 
 info "Stage 2: Build image"
 
+task "Spread database files across image layers."
+
+# Lines of '<size> ./<path>', largest first and then by path, so the same
+# files always give the same layers. The 'total' lines of 'wc' are skipped.
+file_sizes="$(cd "${TMP_STRUCTURE_DIR}/layer-1" && find . -type f -exec wc -c {} + | LC_ALL=C sort -k1,1nr -k2)"
+
+total_bytes=0
+while read -r size file; do
+  [[ ${file} != ./* ]] && continue
+  total_bytes=$((total_bytes + size))
+done <<<"${file_sizes}"
+
+if [ "${DB_LAYERS}" = "auto" ]; then
+  layer_count=$(((total_bytes + DB_LAYER_SIZE - 1) / DB_LAYER_SIZE))
+  if ((layer_count < 1)); then
+    layer_count=1
+  fi
+  if ((layer_count > 8)); then
+    layer_count=8
+  fi
+else
+  layer_count="${DB_LAYERS}"
+fi
+
+layer_bytes=()
+layer_files=()
+for ((layer = 1; layer <= layer_count; layer++)); do
+  layer_bytes[layer]=0
+  layer_files[layer]=0
+done
+
+# Each file goes to the layer with the fewest bytes so far. Directories and
+# other entries stay in layer 1, which keeps empty directories. Directories
+# created for the other layers get the 770 mode the database directories have.
+original_umask="$(umask)"
+umask 007
+while read -r size file; do
+  [[ ${file} != ./* ]] && continue
+
+  target=1
+  for ((layer = 2; layer <= layer_count; layer++)); do
+    if ((layer_bytes[layer] < layer_bytes[target])); then
+      target="${layer}"
+    fi
+  done
+
+  layer_bytes[target]=$((layer_bytes[target] + size))
+  layer_files[target]=$((layer_files[target] + 1))
+
+  if ((target > 1)); then
+    mkdir -p "${TMP_STRUCTURE_DIR}/layer-${target}/${file%/*}"
+    mv "${TMP_STRUCTURE_DIR}/layer-1/${file}" "${TMP_STRUCTURE_DIR}/layer-${target}/${file}"
+  fi
+done <<<"${file_sizes}"
+umask "${original_umask}"
+
+# Changing permissions in the image would store every file a second time, so
+# the permissions '/bin/fix-permissions' sets are set before the copy.
+chmod -R g+rwX "${TMP_STRUCTURE_DIR}"
+
+dockerfile="ARG BASE_IMAGE
+FROM ${BASE_IMAGE}"
+used_layers=0
+for ((layer = 1; layer <= layer_count; layer++)); do
+  # Layer 1 holds the directories, so it is copied even without files.
+  if ((layer > 1 && layer_files[layer] == 0)); then
+    continue
+  fi
+
+  dockerfile+=$'\n'"COPY --chown=mysql:0 ${TMP_STRUCTURE_DIR}/layer-${layer}/ /home/db-data/"
+  used_layers=$((used_layers + 1))
+  note "Layer ${used_layers}: ${layer_bytes[layer]} bytes in ${layer_files[layer]} files."
+done
+pass "Spread ${total_bytes} bytes of database files across ${used_layers} image layer(s)."
+
 task "Build image ${DESTINATION_IMAGE} for ${DESTINATION_PLATFORMS} platform(s) from ${BASE_IMAGE}."
-cat <<EOF | docker buildx build --no-cache --build-arg="BASE_IMAGE=${BASE_IMAGE}" --platform "${DESTINATION_PLATFORMS}" --tag "${DESTINATION_IMAGE}" --push -f - .
-ARG BASE_IMAGE
-FROM ${BASE_IMAGE}
-COPY --chown=mysql:mysql ${TMP_STRUCTURE_DIR} /home/db-data/
-USER root
-RUN /bin/fix-permissions /home/db-data
-USER mysql
-EOF
+printf '%s\n' "${dockerfile}" | docker buildx build --no-cache --build-arg="BASE_IMAGE=${BASE_IMAGE}" --platform "${DESTINATION_PLATFORMS}" --tag "${DESTINATION_IMAGE}" --push -f - .
 pass "Built image ${DESTINATION_IMAGE} for ${DESTINATION_PLATFORMS} platform(s) from ${BASE_IMAGE}."
 
 info "Stage 3: Test image"

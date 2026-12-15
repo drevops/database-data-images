@@ -46,6 +46,9 @@ Until 1 March 2027, each release and canary build also pushes the MariaDB image 
    - Ends by printing the Docker Hub tags page for a Docker Hub destination (with or without a `docker.io/` prefix), or the pushed reference for any other registry; a first path component with a `.`, a `:` or an uppercase letter, or `localhost`, is a registry host, as in Docker's reference parsing
    - When `SANITIZE_PROCEED` is `1` (default `0`; `true` leaves it off), runs the SQL queries from `SANITIZE_FILE` (default `./scripts/sanitize.sql`) in a separate container and imports that container's export into the captured one; a failing query, or a dump or query that changes accounts, grants or other tables in the `mysql` system database, stops seeding before Stage 2
    - Builds images for the host platform by default; multi-platform builds (linux/amd64, linux/arm64) are opt-in via `DESTINATION_PLATFORMS`
+   - Spreads the database files across image layers, largest first, each into the layer with the fewest bytes so far. `DB_LAYERS` is `auto` (1 layer per `DB_LAYER_SIZE` bytes, default 512 MiB, from 1 to 8 layers) or a number from 1 to 64
+   - Copies the data directory to `TMP_STRUCTURE_DIR/layer-1`, which keeps every directory; files moved to other layers go to `layer-2` onward
+   - Sets group 0 permissions on the host and copies each layer with `COPY --chown=mysql:0`; a `RUN` that changes permissions after the `COPY` would store every file twice
    - Uses `docker buildx` to push directly to registry during build
    - `seed.mysql.sh` differs from `seed.mariadb.sh` in these ways: the port check uses Bash's `/dev/tcp` because the image has no `nc`; the system table check reads `performance_schema`; the checksums cover MySQL's account tables and a `NULL` checksum stops seeding; there's no `mysql_upgrade` step, because the server upgrades on start; the server stops cleanly before the data files are copied
 
