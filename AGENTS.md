@@ -167,7 +167,7 @@ Every workflow starts from `permissions: {}` and grants each job only the permis
 
 **lint.yml** - Runs on PRs and pushes to main:
 - The Lint job runs `shfmt` and `shellcheck` on the seed scripts and the BATS tests from the `mvdan/shfmt` and `koalaman/shellcheck` Docker images, each pinned to a tag and digest
-- Renovate doesn't track the 2 images, because they're run with `docker run`
+- A custom regex manager in `renovate.json` updates the tag and digest of each image; it only matches `docker run ... <image>:<tag>@<digest>` on 1 line, so keep that form when editing a `docker run` command
 
 **release-docker.yml** - Runs on a pushed bare version tag (`26.12.0` or `26.12.0-rc.1`):
 - Stops unless the tag is a version and the tagged commit is on the default branch
