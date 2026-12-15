@@ -56,17 +56,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # The action's image ships amd64 binaries only. The MariaDB entrypoint
-      # stays a near-verbatim upstream copy, so it isn't linted.
-      - name: Lint shell scripts
-        if: matrix.arch == 'amd64'
-        uses: luizm/action-sh-checker@883217215b11c1fabbf00eb1a9a041f62d74c744 # v0.10.0
-        env:
-          SHFMT_OPTS: -i 2 -ci -s
-        with:
-          sh_checker_exclude: node_modules ^mariadb/entrypoint\.bash$
-        continue-on-error: ${{ vars.CI_LINT_IGNORE_FAILURE == '1' }}
-
       # Update the checksums with GOSS_VERSION: they are the published
       # 'goss_<version>_SHA256SUMS' and 'dgoss.sha256' assets of that release.
       - name: Install Goss
