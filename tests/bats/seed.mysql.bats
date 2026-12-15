@@ -489,6 +489,7 @@ seed_with_docker_output() {
   mock_set_side_effect "${mock_mv}" - 1 <<'EOF'
 command -p mv "$@"
 EOF
+  mock_set_status "${mock_mv}" 0 2
   run ./mysql/seed.mysql.sh "${BUILD_DIR}/db.sql" "myorg/myimage"
   assert_failure
   assert_output_contains "Unable to restore .dockerignore from .dockerignore.bak"
