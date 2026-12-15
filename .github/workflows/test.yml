@@ -17,6 +17,7 @@ jobs:
 
     permissions:
       contents: read
+      packages: write # Push the seeding test images to GHCR.
 
     strategy:
       fail-fast: false
@@ -85,12 +86,21 @@ jobs:
           shellcheck mariadb/seed.mariadb.sh mysql/seed.mysql.sh tests/bats/*.bash tests/bats/*.bats
         continue-on-error: ${{ vars.CI_LINT_IGNORE_FAILURE == '1' }}
 
+      # Update the checksums with GOSS_VERSION: they are the published
+      # '.sha256' assets of that release.
       - name: Install Goss
         run: |
           GOSS_VERSION=v0.4.9
+          DGOSS_SHA256=7ee35d6ccbe1440eb2a08984a43e8b3742f2e849abdc0d7384ac08de55682d7c
+          case "${GOSS_ARCH}" in
+            amd64) GOSS_SHA256=87dd36cfa1b8b50554e6e2ca29168272e26755b19ba5438341f7c66b36decc19 ;;
+            arm64) GOSS_SHA256=14fd24ac08236559f4809e6a627792d1b947ed98654bba1662ef1d6122d77e18 ;;
+            *) echo "No Goss checksum for architecture ${GOSS_ARCH}." >&2; exit 1 ;;
+          esac
           mkdir -p "${HOME}/bin"
           curl -fsSL "https://github.com/goss-org/goss/releases/download/${GOSS_VERSION}/goss-linux-${GOSS_ARCH}" -o "${HOME}/bin/goss"
           curl -fsSL "https://github.com/goss-org/goss/releases/download/${GOSS_VERSION}/dgoss" -o "${HOME}/bin/dgoss"
+          printf '%s  %s\n' "${GOSS_SHA256}" "${HOME}/bin/goss" "${DGOSS_SHA256}" "${HOME}/bin/dgoss" | sha256sum --check --strict -
           chmod +rx "${HOME}/bin/goss" "${HOME}/bin/dgoss"
           "${HOME}/bin/goss" --version
         env:
@@ -117,25 +127,25 @@ jobs:
       - name: Run BATS tests with code coverage
         if: matrix.container != ''
         run: |
-          echo "${DOCKER_PASS}" | docker login --username "${DOCKER_USER}" --password-stdin
+          export TEST_DOCKER_REPOSITORY="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/db-data-test"
+          echo "${GITHUB_TOKEN}" | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
           kcov --include-pattern=.sh,.bash --bash-parse-files-in-dir=. --exclude-pattern=vendor,node_modules,coverage "$(pwd)/coverage" tests/bats/node_modules/.bin/bats tests/bats/helper.bats tests/bats/seed-surface.bats "tests/bats/image.${ENGINE}.bats" "tests/bats/seed.${ENGINE}.bats"
         shell: bash
         continue-on-error: ${{ vars.CI_TEST_IGNORE_FAILURE == '1' }}
         env:
-          DOCKER_USER: ${{ secrets.DOCKER_USER }}
-          DOCKER_PASS: ${{ secrets.DOCKER_PASS }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ENGINE: ${{ matrix.engine }}
 
       - name: Run BATS tests
         if: matrix.container == ''
         run: |
-          echo "${DOCKER_PASS}" | docker login --username "${DOCKER_USER}" --password-stdin
+          export TEST_DOCKER_REPOSITORY="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/db-data-test"
+          echo "${GITHUB_TOKEN}" | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
           tests/bats/node_modules/.bin/bats tests/bats/helper.bats tests/bats/seed-surface.bats "tests/bats/image.${ENGINE}.bats" "tests/bats/seed.${ENGINE}.bats"
         shell: bash
         continue-on-error: ${{ vars.CI_TEST_IGNORE_FAILURE == '1' }}
         env:
-          DOCKER_USER: ${{ secrets.DOCKER_USER }}
-          DOCKER_PASS: ${{ secrets.DOCKER_PASS }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ENGINE: ${{ matrix.engine }}
 
       - name: Upload coverage report as an artifact
@@ -164,6 +174,10 @@ jobs:
 
     needs:
       - test
+
+    # The Docker Hub credentials are secrets of this environment, which only
+    # the default branch can deploy to.
+    environment: canary
 
     permissions:
       contents: read

@@ -38,6 +38,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
+    # The Docker Hub credentials are secrets of this environment, which only
+    # version tags can deploy to.
+    environment: release
+
     permissions:
       contents: read
       packages: write # Push the image to GHCR.
