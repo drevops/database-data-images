@@ -29,6 +29,20 @@ load _helper
   substep "Build and push a fresh base image tagged with ${BASE_IMAGE}."
   docker buildx build --platform "${BUILDX_PLATFORMS}" --load --push --no-cache -t "${BASE_IMAGE}" -f mariadb/10.11.Dockerfile mariadb
 
+  step "Assert seeding stops before building the image when the dump creates no tables."
+
+  echo "SET NAMES utf8mb4;" >"${BUILD_DIR}/no-tables.sql"
+  run ./mariadb/seed.mariadb.sh "${BUILD_DIR}/no-tables.sql" "${destination_image}"
+  assert_failure
+  assert_output_contains "Imported database does not exist in container"
+  assert_output_not_contains "Imported database exists."
+  assert_output_not_contains "Stage 2: Build image"
+
+  substep "Assert that the container holding the imported database was removed."
+  run docker ps --all --quiet --filter "ancestor=${BASE_IMAGE}"
+  assert_success
+  assert_output ""
+
   step "Assert seeding without mysql upgrade works."
 
   # The test's `BUILDX_PLATFORMS` is named differently from the seeding
@@ -457,25 +471,37 @@ seed_on_machine() {
   ./mariadb/seed.mariadb.sh "${BUILD_DIR}/db.sql" "myorg/myimage"
 }
 
-@test "Seeding stops when the database checks in a container fail" {
+@test "Database checks in a container require the system tables and any imported table" {
   mock_docker="$(mock_command "docker")"
+  # The system tables check prints TEST_SYSTEM_TABLES and the import check
+  # prints TEST_TABLES. The 'docker cp' mock copies nothing, so seeding that
+  # passes both checks stops later in Stage 1.
+  mock_set_side_effect "${mock_docker}" - <<'EOF'
+if [ "${1}" = "run" ]; then
+  echo "fake-container"
+elif [[ "$*" == *"SHOW TABLES FROM"* ]]; then
+  echo "${TEST_SYSTEM_TABLES}"
+elif [[ "$*" == *"SHOW TABLES;"* ]]; then
+  echo "${TEST_TABLES}"
+fi
+EOF
 
   cp "${BATS_TEST_DIRNAME}/fixtures/db.sql" "${BUILD_DIR}/db.sql"
 
-  # Columns: the output of every Docker call and the expected output. The
-  # system tables check looks for 'user_variables', and the import check
-  # looks for 'users'.
+  # Columns: the tables the system tables check and the import check list,
+  # and the expected output.
   # shellcheck disable=SC2034
   TEST_CASES=(
-    "no-tables" "Database system tables are not present in container no-tables"
-    "user_variables" "Imported database does not exist in container user_variables"
+    "" "users" "Database system tables are not present in container fake-container"
+    "user_variables" "" "Imported database does not exist in container fake-container"
+    "user_variables" "users" "Imported database exists."
+    "user_variables" "categories" "Imported database exists."
   )
-  dataprovider_run "seed_with_docker_output" 2
+  dataprovider_run "seed_with_tables" 3
 }
 
-seed_with_docker_output() {
-  mock_set_output "${mock_docker}" "${1}"
-  ./mariadb/seed.mariadb.sh "${BUILD_DIR}/db.sql" "myorg/myimage"
+seed_with_tables() {
+  TEST_SYSTEM_TABLES="${1}" TEST_TABLES="${2}" ./mariadb/seed.mariadb.sh "${BUILD_DIR}/db.sql" "myorg/myimage"
 }
 
 @test "Seeding stops when .dockerignore cannot be moved or restored" {

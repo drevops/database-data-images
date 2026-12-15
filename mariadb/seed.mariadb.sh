@@ -189,7 +189,7 @@ assert_db_was_imported() {
   user=()
   [ -n "${2-}" ] && user=("--user=${2}")
 
-  if docker exec "${user[@]}" "${1}" /usr/bin/mysql -e "SHOW TABLES;" | grep -q users; then
+  if docker exec "${user[@]}" "${1}" /usr/bin/mysql --skip-column-names --batch -e "SHOW TABLES;" | grep -q .; then
     pass "Imported database exists."
   else
     fail "Imported database does not exist in container ${1}"
