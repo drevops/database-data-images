@@ -158,12 +158,12 @@ DOCKER_DEFAULT_PLATFORM=linux/arm64 tests/bats/node_modules/.bin/bats tests/bats
 Every workflow starts from `permissions: {}` and grants each job only the permissions it needs, so give any new job its own `permissions` block. Every action is pinned to a full commit SHA, and every checkout uses `persist-credentials: false`.
 
 **test.yml** - Runs on PRs and pushes to main:
-- The Lint job lints shell scripts with pinned `shfmt` and `shellcheck` binaries, each checked against a pinned SHA-256
 - Runs the test job for each engine on native amd64 (`ubuntu-latest`) and native arm64 (`ubuntu-24.04-arm`) runners
+- Lints shell scripts with `shfmt` and `shellcheck` through the `luizm/action-sh-checker` action (amd64 jobs only, because the action ships amd64 binaries)
 - Runs Goss structural tests
 - Runs BATS tests, with kcov code coverage on the amd64 jobs; kcov is built from a pinned, checksummed source archive, because it has no release binaries or Ubuntu package
 - Uploads coverage as an artifact and to Codecov
-- Renovate doesn't track the pinned Goss, `shfmt`, `shellcheck` and kcov versions, because a new version needs new checksums; the comment on each install step says where to find them
+- Renovate doesn't track the pinned Goss and kcov versions, because a new version needs new checksums; the comment on each install step says where to find them
 - Pushes `canary` tag of both images to Docker Hub and GHCR on main branch
 
 **release-docker.yml** - Runs on a pushed bare version tag (`26.12.0` or `26.12.0-rc.1`):

@@ -70,8 +70,7 @@ The `main` branch ruleset requires these checks:
 
 | Check | Reported by | What it checks |
 |---|---|---|
-| `Lint` | `Test` workflow | Checks the shell code with `shfmt` and `shellcheck` |
-| The 4 `Test` jobs, such as `Test MySQL, Arch arm64` | `Test` workflow | Runs the Goss and BATS tests for each engine and architecture |
+| The 4 `Test` jobs, such as `Test MySQL, Arch arm64` | `Test` workflow | Runs the Goss and BATS tests for each engine and architecture; the 2 amd64 jobs also lint the shell code |
 | `Security` | `Audit` workflow | Scans the workflows with CodeQL |
 | `CodeQL` | Code scanning | Reports the CodeQL results for the pull request |
 | `Audit` | `Audit` workflow | Runs OpenSSF Scorecard on `main`; skipped on pull requests |
