@@ -102,8 +102,8 @@ jobs:
       - name: Install kcov
         if: matrix.coverage
         run: |
-          KCOV_VERSION=43
-          KCOV_SHA256=4cbba86af11f72de0c7514e09d59c7927ed25df7cebdad087f6d3623213b95bf
+          KCOV_VERSION=44
+          KCOV_SHA256=b3842b5d918699e2ce428be4c8e8232dc4083e2b28a16bf3ecb1d226e25fdb85
           KCOV_ARCHIVE="${RUNNER_TEMP}/kcov.tar.gz"
           KCOV_SOURCE="${RUNNER_TEMP}/kcov"
           curl -fsSL "https://github.com/SimonKagstrom/kcov/archive/refs/tags/v${KCOV_VERSION}.tar.gz" -o "${KCOV_ARCHIVE}"
@@ -143,7 +143,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload coverage report to Codecov
-        if: matrix.coverage && env.CODECOV_TOKEN != ''
+        if: matrix.coverage && env.CODECOV_TOKEN != '' && !github.event.pull_request.head.repo.fork
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
         with:
           directory: coverage

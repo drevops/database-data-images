@@ -41,26 +41,26 @@ Each release carries a SHA-256 checksum file and a build provenance attestation 
 
    On macOS, run `shasum -a 256 --check --ignore-missing database-data-images-TAG.sha256` instead.
 
-3. Check the attestation with [GitHub CLI](https://cli.github.com/):
+3. Check the attestation with [GitHub CLI](https://cli.github.com/). The check passes only for a file that `release-docker.yml` built from the release's tag:
 
    ```bash
-   gh attestation verify ASSET --repo drevops/database-data-images
+   gh attestation verify ASSET --repo drevops/database-data-images --cert-identity-regex '^https://github\.com/(?i:drevops/database-data-images)/\.github/workflows/release-docker\.yml@refs/tags/\QTAG\E$'
    ```
 
-Replace `TAG` with the release's tag and `ASSET` with the downloaded filename, such as `seed.mysql.sh`.
+Replace `TAG` with the release's tag and `ASSET` with the downloaded filename, such as `seed.mysql.sh`. The attestation names the repository with its exact case, so `(?i:...)` matches the repository in any case. `\Q...\E` matches the tag literally.
 
 ## Verify a Docker image
 
-Each image carries a build provenance attestation. Check it with [GitHub CLI](https://cli.github.com/):
+Each release image carries a build provenance attestation. Check it with [GitHub CLI](https://cli.github.com/). The check passes only for an image that `release-docker.yml` built from the release's tag:
 
 ```bash
-gh attestation verify oci://drevops/db-data-mysql-8.4:TAG --repo drevops/database-data-images
+gh attestation verify oci://drevops/db-data-mysql-8.4:TAG --repo drevops/database-data-images --cert-identity-regex '^https://github\.com/(?i:drevops/database-data-images)/\.github/workflows/release-docker\.yml@refs/tags/\QTAG\E$'
 ```
 
 To verify the image on GitHub Container Registry, add the registry to the name:
 
 ```bash
-gh attestation verify oci://ghcr.io/drevops/db-data-mysql-8.4:TAG --repo drevops/database-data-images
+gh attestation verify oci://ghcr.io/drevops/db-data-mysql-8.4:TAG --repo drevops/database-data-images --cert-identity-regex '^https://github\.com/(?i:drevops/database-data-images)/\.github/workflows/release-docker\.yml@refs/tags/\QTAG\E$'
 ```
 
-Replace `TAG` with the image tag. The same commands check `drevops/db-data-mariadb-10.11`, `ghcr.io/drevops/db-data-mariadb-10.11` and `drevops/mariadb-drupal-data`. A name without a registry resolves to Docker Hub.
+Replace `TAG` with the release's version tag, such as `26.12.0`, which is also the image tag. Verify a version-tagged image: `canary` images carry no attestation, and `latest` has no release tag to check against. The same commands check `drevops/db-data-mariadb-10.11`, `ghcr.io/drevops/db-data-mariadb-10.11` and `drevops/mariadb-drupal-data`. A name without a registry resolves to Docker Hub.
