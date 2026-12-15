@@ -45,7 +45,7 @@ Consumers run the images as local development and CI databases, with production 
   - I2 Every action and the `drevops/ci-runner` matrix image are pinned to a full commit SHA or digest, and every checkout sets `persist-credentials: false`. Enforced: `.github/workflows/*.yml` `uses:` and `container:` lines.
   - I3 A job checks every executable it downloads against a pinned SHA-256 before running it. Enforced: `.github/workflows/test.yml` step `Install Goss`.
   - I4 A release runs only for a version tag whose commit is on the default branch. Enforced: `.github/workflows/release-docker.yml` job `check-tag` (`git merge-base --is-ancestor`).
-  - I5 The checksum file lists every release asset, and `gh attestation verify` checks every asset before the workflow attaches it. Enforced: `.github/workflows/release-docker.yml` steps that run `sha256sum` and `gh attestation verify`.
+  - I5 The checksum file lists the 3 seed scripts (`seed.mariadb.sh`, `seed.mysql.sh`, `seed.sh`). `gh attestation verify` checks those scripts and the checksum file before the workflow attaches them. The `.intoto.jsonl` bundle is the attestation itself and appears in neither check. Enforced: `.github/workflows/release-docker.yml` steps `Generate checksums`, `Verify checksums` and `Verify attestation`.
   - I6 Only the release and canary jobs push to GHCR, with `GITHUB_TOKEN` and `packages: write`. Enforced: `.github/workflows/test.yml` job `push-canary-to-registry`, `.github/workflows/release-docker.yml`.
 - sinks: `docker login`, `docker/build-push-action` pushes, `gh release` edits, scripts run on the runner.
 
