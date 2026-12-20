@@ -57,9 +57,10 @@ case "$(uname -m)" in
   *) HOST_PLATFORM="linux/$(uname -m)" ;;
 esac
 
-# Defaults to the host platform, so Stage 3 starts and tests the Stage 2
-# image natively on the machine running the seeding.
-DESTINATION_PLATFORMS="${DESTINATION_PLATFORMS:-${HOST_PLATFORM}}"
+# Defaults to the platform Stages 1 and 3 run containers for, so Stage 3
+# starts and tests the Stage 2 image: DOCKER_DEFAULT_PLATFORM when set,
+# otherwise the host platform.
+DESTINATION_PLATFORMS="${DESTINATION_PLATFORMS:-${DOCKER_DEFAULT_PLATFORM:-${HOST_PLATFORM}}}"
 
 LOG_DIR="${LOG_DIR:-.logs}"
 
