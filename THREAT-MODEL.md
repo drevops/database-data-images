@@ -53,7 +53,7 @@ Consumers run the images as local development and CI databases, with production 
 ### S2 Seed scripts
 - paths: `mariadb/seed.mariadb.sh`, `mysql/seed.mysql.sh`
 - reached by: P3 (through the dump), P5
-- input: the SQL dump, `SANITIZE_FILE`, environment variables and the destination image name. `DB_LAYERS` (`auto` or 1 to 64) and `DB_LAYER_SIZE` (1 to 16 digits) are checked before they reach arithmetic or the generated Dockerfile.
+- input: the SQL dump, `SANITIZE_FILE`, environment variables and the destination image name. `DB_LAYERS` (`auto` or 1 to 64) and `DB_LAYER_SIZE` (1 to 16 digits) are checked before they reach arithmetic or the generated Dockerfile. `DOCKER_DEFAULT_PLATFORM` sets the platform of the Stage 1 and 3 containers and, when `DESTINATION_PLATFORMS` is unset, the platform the Stage 2 `docker buildx build --platform` pushes.
 - invariants:
   - I7 Sanitization queries run in a separate container, and the captured container imports only that container's export. Enforced: `mariadb/seed.mariadb.sh` and `mysql/seed.mysql.sh`, the `SANITIZE_PROCEED` block before Stage 2.
   - I8 Seeding stops when the dump or the sanitization queries change accounts, grants or other tables in the `mysql` system database. Enforced: `checksum_system_tables` in both seed scripts.
