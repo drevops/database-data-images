@@ -49,6 +49,12 @@ load _helper
   # script's `DESTINATION_PLATFORMS` to keep test-environment image builds
   # separate from the seeding process.
   export DESTINATION_PLATFORMS="${BUILDX_PLATFORMS}"
+
+  # The base image has no imported database, so Stage 3 fails if it tests this
+  # local image instead of the pushed one.
+  substep "Tag the base image locally as ${destination_image}."
+  docker tag "${BASE_IMAGE}" "${destination_image}"
+
   substep "Run database seeding script for ${destination_image} from the base image ${BASE_IMAGE} for destination platform(s) ${DESTINATION_PLATFORMS}."
   ./mysql/seed.mysql.sh "${file}" "${destination_image}" >&3
 
@@ -284,16 +290,7 @@ seed_with_destination() {
 
 @test "Destination image is tagged and reported for its registry" {
   mock_docker="$(mock_command "docker")"
-  # The mock lets seeding finish. 'docker cp' creates the data directory that
-  # Stage 1 checks for, and other calls print what the database checks look
-  # for.
-  mock_set_side_effect "${mock_docker}" - <<'EOF'
-case "${1}" in
-  run) echo "fake-container" ;;
-  cp) mkdir -p .db-structure/layer-1/mysql ;;
-  *) echo "user_variables users" ;;
-esac
-EOF
+  mock_docker_seeding "${mock_docker}"
 
   cp "${BATS_TEST_DIRNAME}/fixtures/db.sql" "${BUILD_DIR}/db.sql"
 
@@ -331,6 +328,26 @@ seed_to_destination() {
   last_line="$(echo "${seed_output}" | sed -n '$s/^ *//p')"
 
   echo "destination=${destination} last=${last_line}"
+}
+
+@test "Stage 3 pulls the pushed image before testing it" {
+  mock_docker="$(mock_command "docker")"
+  mock_docker_seeding "${mock_docker}"
+
+  cp "${BATS_TEST_DIRNAME}/fixtures/db.sql" "${BUILD_DIR}/db.sql"
+
+  # Columns: the image whose pull fails and the expected outcome and Docker
+  # calls after the image build.
+  # shellcheck disable=SC2034
+  TEST_CASES=(
+    "" "status=success calls=pull myorg/myimage:latest;run --user=1000 -d myorg/myimage:latest"
+    "myorg/myimage:latest" "status=failure calls=pull myorg/myimage:latest"
+  )
+  dataprovider_run "seed_mysql_stage3_calls" 2 assert_output
+}
+
+seed_mysql_stage3_calls() {
+  seed_stage3_calls ./mysql/seed.mysql.sh "${mock_docker}" "${1}"
 }
 
 @test "Sanitization is validated and announced before seeding starts" {

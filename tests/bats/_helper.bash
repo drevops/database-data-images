@@ -192,6 +192,52 @@ seed_with_layers() {
   echo "${summary}copies=${copies} other=${other_lines} empty-dir=${empty_dir} group-rw=${group_rw} dirs=${dirs}"
 }
 
+# Sets the Docker mock in the argument to let seeding finish. 'docker cp'
+# creates the data directory that Stage 1 checks for, 'docker pull' fails for
+# the image in TEST_FAILING_PULL, and other calls print what the database
+# checks look for.
+mock_docker_seeding() {
+  mock_set_side_effect "${1}" - <<'EOF'
+case "${1}" in
+  run) echo "fake-container" ;;
+  cp) mkdir -p .db-structure/layer-1/mysql ;;
+  pull) if [ "${2}" = "${TEST_FAILING_PULL:-}" ]; then exit 1; fi ;;
+  *) echo "user_variables users" ;;
+esac
+EOF
+}
+
+# Runs the seed script in the first argument to 'myorg/myimage' with the
+# Docker mock in the second argument, while pulling the image in the third
+# argument fails. Prints the outcome and the Docker calls that follow the
+# image build, up to the first 'docker exec'.
+seed_stage3_calls() {
+  local first_call
+  first_call="$(($(mock_get_call_num "${2}") + 1))"
+
+  local status="success"
+  TEST_FAILING_PULL="${3}" "${1}" "${BUILD_DIR}/db.sql" "myorg/myimage" >/dev/null 2>&1 || status="failure"
+
+  local calls=()
+  local built=0
+  local n args
+  for ((n = first_call; n <= $(mock_get_call_num "${2}"); n++)); do
+    args="$(mock_get_call_args "${2}" "${n}")"
+
+    if [ "${built}" = "0" ]; then
+      [[ ${args} == "buildx build "* ]] && built=1
+      continue
+    fi
+
+    [[ ${args} == "exec "* ]] && break
+    calls+=("${args}")
+  done
+
+  local joined
+  joined="$(printf '%s;' "${calls[@]}")"
+  echo "status=${status} calls=${joined%;}"
+}
+
 host_platform() {
   case "$(uname -m)" in
     x86_64) echo "linux/amd64" ;;
