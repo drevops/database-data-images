@@ -461,6 +461,12 @@ pass "Built image ${DESTINATION_IMAGE} for ${DESTINATION_PLATFORMS} platform(s) 
 
 info "Stage 3: Test image"
 
+# A build that pushes does not always update the local image with that tag,
+# so a stale local image would be tested instead of the pushed one.
+task "Pull the image ${DESTINATION_IMAGE}."
+docker pull "${DESTINATION_IMAGE}"
+pass "Pulled the image ${DESTINATION_IMAGE}."
+
 start_container "${DESTINATION_IMAGE}" 1000
 assert_db_was_imported "${cid}" 1000
 stop_container "${cid}"

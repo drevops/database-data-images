@@ -59,7 +59,7 @@ Consumers run the images as local development and CI databases, with production 
   - I8 Seeding stops when the dump or the sanitization queries change accounts, grants or other tables in the `mysql` system database. Enforced: `checksum_system_tables` in both seed scripts.
   - I9 The seed script writes the sanitized export under `umask 077` and removes it before the image build. Enforced: both seed scripts, the `mysqldump` export and the `rm -f "${TMP_SANITIZED_DB_FILE}"` that follows it.
   - I10 Dump contents reach the server only through `mysql` on standard input, and a shell never evaluates them. Enforced: `import_db` in both seed scripts.
-- sinks: `docker exec ... mysql`, `docker cp` to `TMP_STRUCTURE_DIR`, `chmod -R g+rwX` on `TMP_STRUCTURE_DIR`, `docker buildx build --push`. The image gets group 0 from `COPY --chown=mysql:0`, with no `RUN` after the copy.
+- sinks: `docker exec ... mysql`, `docker cp` to `TMP_STRUCTURE_DIR`, `chmod -R g+rwX` on `TMP_STRUCTURE_DIR`, `docker buildx build --push` and `docker pull` of the destination image. Stage 3 tests the copy it pulls from P5's registry. The image gets group 0 from `COPY --chown=mysql:0`, with no `RUN` after the copy.
 
 ### S3 Images
 - paths: `mariadb/10.11.Dockerfile`, `mariadb/entrypoint.bash`, `mysql/8.4.Dockerfile`, `mysql/disable-binlog.cnf`

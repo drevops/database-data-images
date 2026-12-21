@@ -40,7 +40,7 @@ Until 1 March 2027, each release and canary build also pushes the MariaDB image 
 4. **mariadb/seed.mariadb.sh** and **mysql/seed.mysql.sh** - 3-stage database seeding scripts. They're standalone copies, because consumers download a single file, so apply a shared change to both:
    - **Stage 1**: Import SQL dump into temporary container and extract database files
    - **Stage 2**: Build new image with extracted database files using `docker buildx`
-   - **Stage 3**: Verify database exists in the new image
+   - **Stage 3**: Pull the pushed image and verify database exists in it, because a build that pushes doesn't always update the local image with that tag
    - Takes the destination image from `DESTINATION_IMAGE`, then the deprecated `DST_IMAGE` alias, then the second argument
    - Tags an untagged destination `latest`, looking for the tag only in the last path component so a registry port isn't read as one
    - Ends by printing the Docker Hub tags page for a Docker Hub destination (with or without a `docker.io/` prefix), or the pushed reference for any other registry; a first path component with a `.`, a `:` or an uppercase letter, or `localhost`, is a registry host, as in Docker's reference parsing
