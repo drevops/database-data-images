@@ -153,8 +153,6 @@ jobs:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   push-canary-to-registry:
-    # A skipped job is never expanded, so a matrix expression in its name
-    # shows unevaluated. GitHub appends the matrix values to a static name.
     name: Push canary
     if: github.event_name == 'push'
     runs-on: ubuntu-latest

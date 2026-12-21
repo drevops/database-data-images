@@ -33,8 +33,6 @@ jobs:
           git merge-base --is-ancestor "${GITHUB_SHA}" "origin/${DEFAULT_BRANCH}" || { echo "::error::Tag '${GITHUB_REF_NAME}' is not on '${DEFAULT_BRANCH}'."; exit 1; }
 
   push-release-to-registry:
-    # A skipped job is never expanded, so a matrix expression in its name
-    # shows unevaluated. GitHub appends the matrix values to a static name.
     name: Push release
     needs: check-tag
     runs-on: ubuntu-latest
