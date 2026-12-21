@@ -197,7 +197,7 @@ load _helper
   echo "GRANT SELECT ON drupal.* TO 'root'@'localhost';" >"${BUILD_DIR}/grant.sql"
   run env SANITIZE_FILE="${BUILD_DIR}/grant.sql" ./mysql/seed.mysql.sh "${file}" "${destination_image}"
   assert_failure
-  assert_output_contains "Sanitized the database with the queries from the${BUILD_DIR}/grant.sql file."
+  assert_output_contains "Sanitized the database with the queries from the ${BUILD_DIR}/grant.sql file."
   assert_output_contains "The database dump or the sanitization queries change accounts, grants or other tables in the 'mysql' system database, which the sanitized export does not carry into the image; remove those statements."
   assert_output_not_contains "Stage 2:"
 
@@ -206,7 +206,7 @@ load _helper
   run ./mysql/seed.mysql.sh "${file}" "${destination_image}"
   assert_success
   assert_output_contains "Sanitization: enabled; the queries from ./scripts/sanitize.sql run before the database is captured."
-  assert_output_contains "Sanitized the database with the queries from the./scripts/sanitize.sql file."
+  assert_output_contains "Sanitized the database with the queries from the ./scripts/sanitize.sql file."
   assert_file_not_exists .db-sanitized.sql
 
   substep "Start container from the seeded image ${destination_image}."
