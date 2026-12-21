@@ -86,9 +86,9 @@ current_task=""
 
 # @formatter:off
 info() { [ -z "${TERM_NO_COLOR:-}" ] && tput colors >/dev/null 2>&1 && printf "\n[\033[36mINFO\033[0m] %s\n\n" "${1}" || printf "\n[INFO] %s\n\n" "${1}"; }
-task() { current_task="${1}"; [ -z "${TERM_NO_COLOR:-}" ] && tput colors >/dev/null 2>&1 && printf "[\033[34mTASK\033[0m] %s\n" "${1}" || printf "[TASK] %s\n" "${1}"; }
-pass() { current_task=""; [ -z "${TERM_NO_COLOR:-}" ] && tput colors >/dev/null 2>&1 && printf "[ \033[32mOK\033[0m ] %s\n" "${1}" || printf "[ OK ] %s\n" "${1}"; }
-fail() { current_task=""; [ -z "${TERM_NO_COLOR:-}" ] && tput colors >/dev/null 2>&1 && printf "[\033[31mFAIL\033[0m] %s\n" "${1}" || printf "[FAIL] %s\n" "${1}"; }
+task() { current_task="${1}" && [ -z "${TERM_NO_COLOR:-}" ] && tput colors >/dev/null 2>&1 && printf "[\033[34mTASK\033[0m] %s\n" "${1}" || printf "[TASK] %s\n" "${1}"; }
+pass() { current_task="" && [ -z "${TERM_NO_COLOR:-}" ] && tput colors >/dev/null 2>&1 && printf "[ \033[32mOK\033[0m ] %s\n" "${1}" || printf "[ OK ] %s\n" "${1}"; }
+fail() { current_task="" && [ -z "${TERM_NO_COLOR:-}" ] && tput colors >/dev/null 2>&1 && printf "[\033[31mFAIL\033[0m] %s\n" "${1}" || printf "[FAIL] %s\n" "${1}"; }
 note() { printf "       %s\n" "${1}"; }
 # @formatter:on
 
