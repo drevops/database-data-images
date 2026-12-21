@@ -498,6 +498,33 @@ seed_on_machine() {
   ./mariadb/seed.mariadb.sh "${BUILD_DIR}/db.sql" "myorg/myimage"
 }
 
+@test "Destination platform defaults to DOCKER_DEFAULT_PLATFORM, then the host platform" {
+  # Every Docker call fails, so seeding stops after printing its settings.
+  mock_docker="$(mock_command "docker")"
+  mock_set_status "${mock_docker}" 1
+  mock_uname="$(mock_command "uname")"
+
+  cp "${BATS_TEST_DIRNAME}/fixtures/db.sql" "${BUILD_DIR}/db.sql"
+
+  # Columns: DESTINATION_PLATFORMS, DOCKER_DEFAULT_PLATFORM, the 'uname -m'
+  # output and the expected output.
+  # shellcheck disable=SC2034
+  TEST_CASES=(
+    "" "" "x86_64" "Destination platform(s): linux/amd64"
+    "" "" "arm64" "Destination platform(s): linux/arm64"
+    "" "linux/amd64" "arm64" "Destination platform(s): linux/amd64"
+    "" "linux/arm64" "x86_64" "Destination platform(s): linux/arm64"
+    "linux/arm64" "" "x86_64" "Destination platform(s): linux/arm64"
+    "linux/amd64,linux/arm64" "linux/amd64" "arm64" "Destination platform(s): linux/amd64,linux/arm64"
+  )
+  dataprovider_run "seed_for_platforms" 4
+}
+
+seed_for_platforms() {
+  mock_set_output "${mock_uname}" "${3}"
+  DESTINATION_PLATFORMS="${1}" DOCKER_DEFAULT_PLATFORM="${2}" ./mariadb/seed.mariadb.sh "${BUILD_DIR}/db.sql" "myorg/myimage"
+}
+
 @test "Database checks in a container require the system tables and any imported table" {
   mock_docker="$(mock_command "docker")"
   # The system tables check prints TEST_SYSTEM_TABLES and the import check

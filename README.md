@@ -118,7 +118,7 @@ DESTINATION_IMAGE=myorg/myimage:latest ./seed.mysql.sh path/to/db.sql
 # with database sanitization using the queries from ./scripts/sanitize.sql
 SANITIZE_PROCEED=1 ./seed.mysql.sh path/to/db.sql myorg/myimage:latest
 
-# with forced source platform
+# with a forced platform
 DOCKER_DEFAULT_PLATFORM=linux/amd64 ./seed.mysql.sh path/to/db.sql myorg/myimage:latest
 
 # for multi-platform image
@@ -131,7 +131,7 @@ BASE_IMAGE=drevops/db-data-mysql-8.4:canary ./seed.mysql.sh path/to/db.sql myorg
 BASE_IMAGE=ghcr.io/drevops/db-data-mysql-8.4:latest ./seed.mysql.sh path/to/db.sql myorg/myimage:latest
 ```
 
-By default, the script builds an image for the host platform (`linux/amd64` on Intel hosts, `linux/arm64` on Apple Silicon), so importing, building, and the final test stage all run natively on the machine that invokes it. Multi-platform builds are opt-in via `DESTINATION_PLATFORMS` and require a Docker buildx builder that supports them (Docker Desktop with the containerd image store, or a `docker-container` builder).
+By default, the script builds an image for the host platform (`linux/amd64` on Intel hosts, `linux/arm64` on Apple Silicon), so importing, building, and the final test stage all run natively on the machine that invokes it. When `DOCKER_DEFAULT_PLATFORM` is set, the script builds for that platform instead, so the image matches the containers that import and test the database. Multi-platform builds are opt-in via `DESTINATION_PLATFORMS` and require a Docker buildx builder that supports them (Docker Desktop with the containerd image store, or a `docker-container` builder).
 
 You can also set the destination image in `DESTINATION_IMAGE`, which takes precedence over the second argument. `DST_IMAGE` is a deprecated alias for it: the script accepts it with lower precedence than `DESTINATION_IMAGE` and prints a deprecation notice when it's set.
 
