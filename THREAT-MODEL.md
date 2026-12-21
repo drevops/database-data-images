@@ -39,7 +39,7 @@ Consumers run the images as local development and CI databases, with production 
 ### S1 CI and release pipeline
 - paths: `.github/workflows/*.yml`, `.github/release-drafter.yml`, `.github/CODEOWNERS`, `renovate.json`
 - reached by: P1, P2, P6
-- input: PR branches and titles from P1; actions, the ShellCheck and shfmt images, the Goss and kcov downloads and npm packages from P2; pushes to `main` and version tags from P6.
+- input: PR branches and titles from P1; actions, the ShellCheck and shfmt images, the Goss and kcov downloads and npm packages from P2; pushes to `main` and version tags from P6. The push jobs build the image names and Dockerfile paths from literal matrix values in the workflow files, so no principal supplies them.
 - invariants:
   - I1 Every workflow starts from `permissions: {}`, and each job grants only its own permissions. Enforced: `.github/workflows/*.yml` top-level and per-job `permissions`.
   - I2 Every action is pinned to a full commit SHA, every image a workflow runs with `docker run` is pinned to a digest, and every checkout sets `persist-credentials: false`. Renovate updates the `docker run` pins through the regex manager in `renovate.json`, under the same 3-day release age as the other dependencies. Enforced: `.github/workflows/*.yml` `uses:` lines and `.github/workflows/lint.yml` `docker run` lines.
