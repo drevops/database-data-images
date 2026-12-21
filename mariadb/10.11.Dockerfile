@@ -8,7 +8,7 @@
 # marks each local change with '@note:'. The default CMD is also overridden
 # to include the custom data directory.
 #
-FROM uselagoon/mariadb-10.11-drupal:26.12.1@sha256:d9615411bc07aa0befd9c5e37d7ac4769da3e46a1e91da49037900747b5e1e90
+FROM uselagoon/mariadb-10.11-drupal:26.12.2@sha256:058d0394deab4fd37ab9fd8c22d7e2ba7d8e53e1b6a4c1a6e18a0068ac61048a
 
 ENV MARIADB_DATA_DIR=/home/db-data
 
