@@ -36,3 +36,41 @@ host_platform_on_machine() {
   assert_output_contains "Fake container log line."
   assert_equal "logs fake-container" "$(mock_get_call_args "${mock_docker}" 2)"
 }
+
+@test "check_task_results reports a task without a result and a result without a task" {
+  # Columns: the seed script output and the expected check.
+  # shellcheck disable=SC2034
+  TEST_CASES=(
+    $'[TASK] Pull.\n[ OK ] Pulled.' "tasks=closed"
+    $'[INFO] Stage.\n[TASK] Pull.\n       Note.\n[FAIL] Unable to pull.\n[INFO] Failed.' "tasks=closed"
+    $'[TASK] Pull.\n[TASK] Start.' "unclosed: [TASK] Pull."
+    $'[TASK] Pull.\n[INFO] Stage.' "unclosed: [TASK] Pull."
+    $'[TASK] Pull.' "unclosed: [TASK] Pull."
+    $'[ OK ] Pulled.' "orphan: [ OK ] Pulled."
+    $'[TASK] Pull.\n[ OK ] Pulled.\n[FAIL] Unable to pull.' "orphan: [FAIL] Unable to pull."
+  )
+  dataprovider_run "check_task_results" 2 assert_output
+}
+
+@test "seed_copy_calls prints the call before the copy and counts read locks" {
+  mock_docker="$(mock_command "docker")"
+
+  cat >"${BUILD_DIR}/copy.sh" <<'EOF'
+#!/usr/bin/env bash
+docker exec fake-container /usr/bin/mysql -e "FLUSH TABLES WITH READ LOCK;"
+docker cp fake-container:/home/db-data/. .db-structure/layer-1/
+EOF
+  cat >"${BUILD_DIR}/no-copy.sh" <<'EOF'
+#!/usr/bin/env bash
+docker stop -t 600 fake-container
+EOF
+  chmod +x "${BUILD_DIR}/copy.sh" "${BUILD_DIR}/no-copy.sh"
+
+  run seed_copy_calls "${BUILD_DIR}/copy.sh" "${mock_docker}"
+  assert_success
+  assert_output "before-copy=exec fake-container /usr/bin/mysql -e FLUSH TABLES WITH READ LOCK; locks=1"
+
+  run seed_copy_calls "${BUILD_DIR}/no-copy.sh" "${mock_docker}"
+  assert_success
+  assert_output "before-copy=missing locks=0"
+}
