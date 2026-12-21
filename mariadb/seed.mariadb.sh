@@ -276,7 +276,7 @@ checksum_system_tables() {
 }
 
 # Sets 'system_tables' to the checksums of the system tables in the container
-# in the first argument, and stops seeding when they can't be read.
+# in the first argument, and stops seeding when 'checksum_system_tables' fails.
 read_system_table_checksums() {
   if ! system_tables="$(checksum_system_tables "${1}")"; then
     fail "Unable to read the checksums of the tables in the 'mysql' system database."
