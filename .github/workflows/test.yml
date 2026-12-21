@@ -153,7 +153,9 @@ jobs:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   push-canary-to-registry:
-    name: Push canary, ${{ matrix.engine }}
+    # A skipped job is never expanded, so a matrix expression in its name
+    # shows unevaluated. GitHub appends the matrix values to a static name.
+    name: Push canary
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
 
@@ -172,16 +174,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The old image name stays an identical copy of the MariaDB image
-          # until 1 March 2027.
           - engine: mariadb
-            dockerfile: mariadb/10.11.Dockerfile
-            image: drevops/db-data-mariadb-10.11
-            legacy_image: drevops/mariadb-drupal-data
+            version: '10.11'
           - engine: mysql
-            dockerfile: mysql/8.4.Dockerfile
-            image: drevops/db-data-mysql-8.4
-            legacy_image: ''
+            version: '8.4'
+
+    env:
+      DOCKERFILE: ${{ matrix.engine }}/${{ matrix.version }}.Dockerfile
+      IMAGE: drevops/db-data-${{ matrix.engine }}-${{ matrix.version }}
+      # The old image name stays an identical copy of the MariaDB image until
+      # 1 March 2027.
+      LEGACY_IMAGE: ${{ matrix.engine == 'mariadb' && 'drevops/mariadb-drupal-data' || '' }}
 
     steps:
       - name: Checkout code
@@ -211,8 +214,6 @@ jobs:
       # GITHUB_TOKEN can push only to packages of the repository owner, and
       # GHCR names must be lowercase.
       - name: Set GHCR image name
-        env:
-          IMAGE: ${{ matrix.image }}
         run: echo "GHCR_IMAGE_NAME=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE#*/}" >> "${GITHUB_ENV}"
 
       - name: Extract metadata (tags, labels) for Docker
@@ -220,16 +221,16 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
         with:
           images: |
-            ${{ matrix.image }}
+            ${{ env.IMAGE }}
             ${{ env.GHCR_IMAGE_NAME }}
-            ${{ matrix.legacy_image }}
+            ${{ env.LEGACY_IMAGE }}
           tags: type=raw,value=canary
 
       - name: Build and push Docker image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: ${{ matrix.engine }}
-          file: ${{ matrix.dockerfile }}
+          file: ${{ env.DOCKERFILE }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
