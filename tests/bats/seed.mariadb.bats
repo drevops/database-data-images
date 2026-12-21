@@ -297,7 +297,7 @@ assert_upgrade_on_request() {
     "myorg/destination" "myorg/alias" "myorg/argument" "Destination image: myorg/destination:latest"
     "" "myorg/alias" "myorg/argument" "Destination image: myorg/alias:latest"
     "" "" "" "Destination Docker image name must be provided as the second argument."
-    "destination" "" "" "destination should be in a format myorg/myimage."
+    "destination" "" "" "destination should be in the format myorg/myimage."
   )
   dataprovider_run "seed_with_destination" 4
 
