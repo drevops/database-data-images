@@ -351,16 +351,20 @@ if [ "${SANITIZE_PROCEED}" = "1" ]; then
 fi
 
 task "Upgrade database after import."
-docker exec "${cid}" /usr/bin/mysql -e "FLUSH TABLES WITH READ LOCK;"
-docker exec "${cid}" /usr/bin/mysql -e "UNLOCK TABLES;"
 docker exec "${cid}" bash -c "mysql_upgrade --force"
-docker exec "${cid}" /usr/bin/mysql -e "FLUSH TABLES WITH READ LOCK;"
 assert_db_was_imported "${cid}"
 pass "Upgraded database after import."
 
 task "Update permissions on the seeded database files."
 docker exec "${cid}" bash -c "chown -R mysql:mysql /home/db-data && /bin/fix-permissions /home/db-data" || true
 pass "Updated permissions on the seeded database files."
+
+# A clean shutdown writes all changes to the data files, so the copy does not
+# rely on crash recovery. Flushing a large buffer pool outlasts the default
+# 10-second timeout.
+task "Stop the database server."
+docker stop -t 600 "${cid}" >/dev/null
+pass "Stopped the database server."
 
 task "Copy expanded database files to host"
 docker cp "${cid}":/home/db-data/. "${TMP_STRUCTURE_DIR}/layer-1/" >/dev/null
