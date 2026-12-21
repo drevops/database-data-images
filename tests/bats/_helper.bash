@@ -50,6 +50,9 @@ setup() {
   step "Building for ${BUILDX_PLATFORMS} platforms."
   export DOCKER_BUILDKIT=1
 
+  # Seed script output is checked by its plain status tags.
+  export TERM_NO_COLOR=1
+
   export TEST_DOCKER_TAG_PREFIX="bats-test-"
   TEST_DOCKER_TAG="${TEST_DOCKER_TAG_PREFIX}$(random_string_lower)"
   export TEST_DOCKER_TAG
@@ -192,16 +195,17 @@ seed_with_layers() {
   echo "${summary}copies=${copies} other=${other_lines} empty-dir=${empty_dir} group-rw=${group_rw} dirs=${dirs}"
 }
 
-# Sets the Docker mock in the argument to let seeding finish. 'docker cp'
-# creates the data directory that Stage 1 checks for, 'docker pull' fails for
-# the image in TEST_FAILING_PULL, and other calls print what the database
+# Sets the Docker mock in the argument to let seeding finish. A call whose
+# arguments start with TEST_FAILING_CALL fails, 'docker cp' creates the data
+# directory that Stage 1 checks for, and other calls print what the database
 # checks look for.
 mock_docker_seeding() {
   mock_set_side_effect "${1}" - <<'EOF'
+if [ -n "${TEST_FAILING_CALL:-}" ] && [[ "$*" == "${TEST_FAILING_CALL}"* ]]; then exit 1; fi
 case "${1}" in
   run) echo "fake-container" ;;
   cp) mkdir -p .db-structure/layer-1/mysql ;;
-  pull) if [ "${2}" = "${TEST_FAILING_PULL:-}" ]; then exit 1; fi ;;
+  pull) ;;
   *) echo "user_variables users" ;;
 esac
 EOF
@@ -215,8 +219,13 @@ seed_stage3_calls() {
   local first_call
   first_call="$(($(mock_get_call_num "${2}") + 1))"
 
+  local failing_call=""
+  if [ -n "${3}" ]; then
+    failing_call="pull ${3}"
+  fi
+
   local status="success"
-  TEST_FAILING_PULL="${3}" "${1}" "${BUILD_DIR}/db.sql" "myorg/myimage" >/dev/null 2>&1 || status="failure"
+  TEST_FAILING_CALL="${failing_call}" "${1}" "${BUILD_DIR}/db.sql" "myorg/myimage" >/dev/null 2>&1 || status="failure"
 
   local calls=()
   local built=0
@@ -267,6 +276,63 @@ seed_copy_calls() {
   done
 
   echo "before-copy=missing locks=${locks}"
+}
+
+# Checks the seed script output in the first argument. Prints the first status
+# line that breaks the task structure: a result with no task open, or a task
+# or stage heading while another task is open. Prints 'tasks=closed' when
+# every task ends with 1 result.
+check_task_results() {
+  local open=""
+  local line
+
+  while IFS= read -r line; do
+    case "${line}" in
+      "[TASK] "* | "[INFO] "*)
+        if [ -n "${open}" ]; then
+          echo "unclosed: ${open}"
+          return
+        fi
+
+        [[ ${line} == "[TASK] "* ]] && open="${line}"
+        ;;
+      "[ OK ] "* | "[FAIL] "*)
+        if [ -z "${open}" ]; then
+          echo "orphan: ${line}"
+          return
+        fi
+
+        open=""
+        ;;
+    esac
+  done <<<"${1}"
+
+  if [ -n "${open}" ]; then
+    echo "unclosed: ${open}"
+    return
+  fi
+
+  echo "tasks=closed"
+}
+
+# Runs the seed script in the first argument to 'myorg/myimage' with the
+# Docker mock from 'mock_docker_seeding', while Docker calls that start with
+# the second argument fail and SANITIZE_PROCEED is the third argument. Prints
+# the task structure check and the last '[FAIL]' line.
+seed_task_results() {
+  local output
+  output="$(TEST_FAILING_CALL="${2}" SANITIZE_PROCEED="${3}" SANITIZE_FILE="${BUILD_DIR}/sanitize.sql" BASE_IMAGE="myorg/base:latest" DESTINATION_PLATFORMS="linux/amd64" "${1}" "${BUILD_DIR}/db.sql" "myorg/myimage" 2>&1)" || true
+
+  local last_fail
+  last_fail="$(grep '^\[FAIL\] ' <<<"${output}" | tail -n 1)"
+
+  echo "$(check_task_results "${output}") last-fail=${last_fail:-none}"
+}
+
+# Runs the seed script in the first argument to 'myorg/myimage' with the
+# Docker mock from 'mock_docker_seeding', and prints its status lines.
+seed_status_lines() {
+  BASE_IMAGE="myorg/base:latest" DESTINATION_PLATFORMS="linux/amd64" "${1}" "${BUILD_DIR}/db.sql" "myorg/myimage" 2>&1 | grep '^\['
 }
 
 host_platform() {

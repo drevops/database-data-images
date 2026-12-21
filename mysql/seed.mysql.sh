@@ -81,11 +81,14 @@ LOG_IS_VERBOSE="${LOG_IS_VERBOSE:-}"
 
 # ------------------------------------------------------------------------------
 
+# A task stays open until 'pass' or 'fail' prints its result.
+current_task=""
+
 # @formatter:off
-info() { [ -z "${TERM_NO_COLOR:-}" ] && tput colors >/dev/null 2>&1 && printf "\n[\033[36mINFO\033[0m] %s\n\n" "${1}" || printf "\n[INFO] %s\n" "${1}"; }
-task() { [ -z "${TERM_NO_COLOR:-}" ] && tput colors >/dev/null 2>&1 && printf "[\033[34mTASK\033[0m] %s\n" "${1}" || printf "[TASK] %s\n" "${1}"; }
-pass() { [ -z "${TERM_NO_COLOR:-}" ] && tput colors >/dev/null 2>&1 && printf "[ \033[32mOK\033[0m ] %s\n" "${1}" || printf "[ OK ] %s\n" "${1}"; }
-fail() { [ -z "${TERM_NO_COLOR:-}" ] && tput colors >/dev/null 2>&1 && printf "\033[31m[FAIL] %s\033[0m\n" "${1}" || printf "[FAIL] %s\n" "${1}"; }
+info() { [ -z "${TERM_NO_COLOR:-}" ] && tput colors >/dev/null 2>&1 && printf "\n[\033[36mINFO\033[0m] %s\n\n" "${1}" || printf "\n[INFO] %s\n\n" "${1}"; }
+task() { current_task="${1}"; [ -z "${TERM_NO_COLOR:-}" ] && tput colors >/dev/null 2>&1 && printf "[\033[34mTASK\033[0m] %s\n" "${1}" || printf "[TASK] %s\n" "${1}"; }
+pass() { current_task=""; [ -z "${TERM_NO_COLOR:-}" ] && tput colors >/dev/null 2>&1 && printf "[ \033[32mOK\033[0m ] %s\n" "${1}" || printf "[ OK ] %s\n" "${1}"; }
+fail() { current_task=""; [ -z "${TERM_NO_COLOR:-}" ] && tput colors >/dev/null 2>&1 && printf "[\033[31mFAIL\033[0m] %s\n" "${1}" || printf "[FAIL] %s\n" "${1}"; }
 note() { printf "       %s\n" "${1}"; }
 # @formatter:on
 
@@ -94,8 +97,8 @@ note() { printf "       %s\n" "${1}"; }
 [ ! -f "${DB_FILE}" ] && fail "Specified database dump file ${DB_FILE} does not exist." && exit 1
 [ "${SANITIZE_PROCEED}" = "1" ] && [ ! -f "${SANITIZE_FILE}" ] && fail "Specified sanitization file ${SANITIZE_FILE} does not exist." && exit 1
 [ "${SANITIZE_PROCEED}" = "1" ] && [ -e "${TMP_SANITIZED_DB_FILE}" ] && fail "Sanitized database export file ${TMP_SANITIZED_DB_FILE} already exists; remove it or set TMP_SANITIZED_DB_FILE to another path." && exit 1
-[ "${BASE_IMAGE##*/}" = "${BASE_IMAGE}" ] && fail "${BASE_IMAGE} should be in a format myorg/myimage." && exit 1
-[ "${DESTINATION_IMAGE##*/}" = "${DESTINATION_IMAGE}" ] && fail "${DESTINATION_IMAGE} should be in a format myorg/myimage." && exit 1
+[ "${BASE_IMAGE##*/}" = "${BASE_IMAGE}" ] && fail "${BASE_IMAGE} should be in the format myorg/myimage." && exit 1
+[ "${DESTINATION_IMAGE##*/}" = "${DESTINATION_IMAGE}" ] && fail "${DESTINATION_IMAGE} should be in the format myorg/myimage." && exit 1
 # Docker limits an image to 127 layers, and the base image holds some of them.
 [ "${DB_LAYERS}" != "auto" ] && { [[ ! ${DB_LAYERS} =~ ^[1-9][0-9]?$ ]] || [ "${DB_LAYERS}" -gt 64 ]; } && fail "DB_LAYERS should be 'auto' or a number from 1 to 64." && exit 1
 [[ ! ${DB_LAYER_SIZE} =~ ^[1-9][0-9]{0,15}$ ]] && fail "DB_LAYER_SIZE should be a positive number of bytes." && exit 1
@@ -104,15 +107,14 @@ restore_dockerignore() {
   # A bare 'return' run from the EXIT trap returns the trap's failure status.
   [ ! -f ".dockerignore.bak" ] && return 0
 
-  task "Restore .dockerignore from .dockerignore.bak"
-  mv .dockerignore.bak .dockerignore
+  task "Restore .dockerignore from .dockerignore.bak."
 
-  if [ ! -f ".dockerignore" ]; then
-    fail "Unable to restore .dockerignore from .dockerignore.bak"
+  if ! mv .dockerignore.bak .dockerignore || [ ! -f ".dockerignore" ]; then
+    fail "Unable to restore .dockerignore from .dockerignore.bak."
     exit 1
   fi
 
-  pass "Restored .dockerignore from .dockerignore.bak"
+  pass "Restored .dockerignore from .dockerignore.bak."
 }
 
 # Removes the container that a failure left running, keeping its logs.
@@ -120,27 +122,51 @@ remove_running_container() {
   # A bare 'return' run from the EXIT trap returns the trap's failure status.
   [ -z "${running_cid}" ] && return 0
 
+  task "Remove container ${running_cid:0:12}."
   log_container "${running_cid}" "stopped-" || true
-  docker rm -f -v "${running_cid}" >/dev/null || true
-  note "Removed container ${running_cid}"
+
+  if ! docker rm -f -v "${running_cid}" >/dev/null; then
+    fail "Unable to remove container ${running_cid:0:12}."
+    return 0
+  fi
+
+  pass "Removed container ${running_cid:0:12}."
+}
+
+# Prints a failure for the task that a failed command left open. Every task
+# starts with a verb, so 'Pull the image.' fails as 'Unable to pull the image.'.
+fail_open_task() {
+  # A bare 'return' run from the EXIT trap returns the trap's failure status.
+  [ -z "${current_task}" ] && return 0
+
+  local first_letter
+  first_letter="$(printf '%s' "${current_task:0:1}" | tr '[:upper:]' '[:lower:]')"
+  fail "Unable to ${first_letter}${current_task:1}"
 }
 
 # Collect logs and display them when the script exits with an error.
 cleanup() {
   if [ $? -ne 0 ]; then
-    fail "Collecting logs after failure."
+    fail_open_task
     remove_running_container
 
-    # An unmatched glob stays literal, so check for a log file before looping.
-    if [ -z "${LOG_IS_VERBOSE}" ] && compgen -G "${LOG_DIR}/*.log" >/dev/null; then
+    local logs_shown=0
+
+    if [ -z "${LOG_IS_VERBOSE}" ]; then
       for log_file in "${LOG_DIR}"/*.log; do
+        # An unmatched glob stays literal, and an empty log has nothing to show.
+        [ -s "${log_file}" ] || continue
+
         echo
         note "--- Displaying ${log_file} ---"
         echo
         cat "${log_file}"
         echo
+        logs_shown=1
       done
-    else
+    fi
+
+    if [ "${logs_shown}" = "0" ]; then
       note "No logs available to display."
     fi
 
@@ -149,6 +175,8 @@ cleanup() {
     if [ "${SANITIZE_PROCEED}" = "1" ]; then
       rm -f "${TMP_SANITIZED_DB_FILE}"
     fi
+
+    info "Database seeding failed."
   fi
 }
 
@@ -170,65 +198,76 @@ log_container() {
   fi
 }
 
+# Runs the command in the other arguments with its output appended to the log
+# file named in the first argument, and also printed when LOG_IS_VERBOSE is
+# set. Returns the status of the command.
+run_logged() {
+  local log_file="${LOG_DIR}/${1}.log"
+  shift
+
+  if [ -n "${LOG_IS_VERBOSE}" ]; then
+    "$@" 2>&1 | tee -a "${log_file}"
+    return "${PIPESTATUS[0]}"
+  fi
+
+  "$@" >>"${log_file}" 2>&1
+}
+
 wait_for_db_service() {
-  cid="${1}"
+  local status=0
 
   user=()
   [ -n "${2-}" ] && user=("--user=${2}")
 
-  echo -n "       Waiting for the service to become ready."
-  # The image has no 'nc', so the port check uses Bash's '/dev/tcp'.
-  if ! docker exec "${user[@]}" -i "${cid}" bash -c "until (exec 3<>/dev/tcp/localhost/3306) 2>/dev/null; do sleep 1; echo -n .; done; echo"; then
-    fail "MySQL service did not start successfully."
-    log_container "${cid}"
-    exit 1
-  fi
-  log_container "${cid}"
-  pass "MySQL is running."
+  printf "       %s" "Waiting for the database server to start."
+  # The command prints the line ending only when the server starts. The image
+  # has no 'nc', so the port check uses Bash's '/dev/tcp'.
+  docker exec "${user[@]}" -i "${1}" bash -c "until (exec 3<>/dev/tcp/localhost/3306) 2>/dev/null; do sleep 1; echo -n .; done; echo" || {
+    echo
+    status=1
+  }
+  log_container "${1}"
+
+  return "${status}"
 }
 
-assert_db_system_tables_present() {
+db_system_tables_present() {
   user=()
   [ -n "${2-}" ] && user=("--user=${2}")
 
-  if docker exec "${user[@]}" "${1}" /usr/bin/mysql -e "SHOW TABLES FROM performance_schema;" | grep -q user_variables; then
-    pass "Database system tables present."
-  else
-    fail "Database system tables are not present in container ${1}"
-    exit 1
-  fi
+  docker exec "${user[@]}" "${1}" /usr/bin/mysql -e "SHOW TABLES FROM performance_schema;" | grep -q user_variables
 }
 
-assert_db_was_imported() {
+db_has_tables() {
   user=()
   [ -n "${2-}" ] && user=("--user=${2}")
 
-  if docker exec "${user[@]}" "${1}" /usr/bin/mysql --skip-column-names --batch -e "SHOW TABLES;" | grep -q .; then
-    pass "Imported database exists."
-  else
-    fail "Imported database does not exist in container ${1}"
-    exit 1
-  fi
+  docker exec "${user[@]}" "${1}" /usr/bin/mysql --skip-column-names --batch -e "SHOW TABLES;" | grep -q .
 }
 
 import_db() {
-  task "Import database from the ${2} file."
-  cat "${2}" | docker exec -i "${1}" /usr/bin/mysql
-  assert_db_was_imported "${1}"
+  task "Import the database from the ${2} file."
+  run_logged import docker exec -i "${1}" /usr/bin/mysql <"${2}"
+
+  if ! db_has_tables "${1}"; then
+    fail "The ${2} file created no tables in container ${1:0:12}."
+    exit 1
+  fi
+
+  pass "Imported the database from the ${2} file."
 }
 
 # Prints the checksums of the system tables that hold accounts, grants, time
 # zones, plugins, servers and functions. Importing ordinary dumps leaves them
 # unchanged, unlike the statistics tables in the same database. A table that
-# does not exist gets a NULL checksum and no error, so a missing table is
-# reported as a failure.
+# does not exist gets a NULL checksum and no error, so a missing table fails
+# the function.
 checksum_system_tables() {
-  checksums="$(docker exec "${1}" /usr/bin/mysql --skip-column-names --batch -e "CHECKSUM TABLE mysql.user, mysql.global_grants, mysql.db, mysql.tables_priv, mysql.columns_priv, mysql.procs_priv, mysql.proxies_priv, mysql.role_edges, mysql.default_roles, mysql.time_zone, mysql.time_zone_leap_second, mysql.time_zone_name, mysql.time_zone_transition, mysql.time_zone_transition_type, mysql.plugin, mysql.servers, mysql.func, mysql.component;")"
+  local checksums
+  checksums="$(docker exec "${1}" /usr/bin/mysql --skip-column-names --batch -e "CHECKSUM TABLE mysql.user, mysql.global_grants, mysql.db, mysql.tables_priv, mysql.columns_priv, mysql.procs_priv, mysql.proxies_priv, mysql.role_edges, mysql.default_roles, mysql.time_zone, mysql.time_zone_leap_second, mysql.time_zone_name, mysql.time_zone_transition, mysql.time_zone_transition_type, mysql.plugin, mysql.servers, mysql.func, mysql.component;")" || return 1
 
   if [[ ${checksums} == *NULL* ]]; then
-    # The caller captures stdout, so the message goes to stderr.
-    fail "Unable to read the checksums of the tables in the 'mysql' system database." >&2
-    exit 1
+    return 1
   fi
 
   echo "${checksums}"
@@ -236,7 +275,7 @@ checksum_system_tables() {
 
 # Sets 'cid' to the ID of the started container.
 start_container() {
-  task "Start container from the image ${1}"
+  task "Start a container from the image ${1}."
 
   user=()
   [ -n "${2-}" ] && user=("--user=${2}")
@@ -245,19 +284,26 @@ start_container() {
   running_cid="${cid}"
   cat "${LOG_DIR}/container-start.log" >>"${LOG_DIR}/${cid}.log" && rm "${LOG_DIR}/container-start.log" || true
 
-  wait_for_db_service "${cid}" "${2-}"
-  assert_db_system_tables_present "${cid}" "${2-}"
+  if ! wait_for_db_service "${cid}" "${2-}"; then
+    fail "The database server did not start in container ${cid:0:12}."
+    exit 1
+  fi
 
-  pass "Started container ${cid}"
+  if ! db_system_tables_present "${cid}" "${2-}"; then
+    fail "The database system tables are not present in container ${cid:0:12}."
+    exit 1
+  fi
+
+  pass "Started container ${cid:0:12} from the image ${1}."
 }
 
 stop_container() {
-  task "Stop and remove container ${1}"
+  task "Stop and remove container ${1:0:12}."
   log_container "${1}" "stopped-"
   docker stop "${1}" >/dev/null
   docker rm -v "${1}" >/dev/null
   running_cid=""
-  pass "Stopped and removed container ${1}"
+  pass "Stopped and removed container ${1:0:12}."
 }
 
 # ------------------------------------------------------------------------------
@@ -270,15 +316,16 @@ mkdir -p "${LOG_DIR}" >/dev/null
 rm -Rf "${TMP_STRUCTURE_DIR}" >/dev/null
 mkdir -p "${TMP_STRUCTURE_DIR}/layer-1" >/dev/null
 
-if [ -n "${DOCKER_DEFAULT_PLATFORM}" ]; then
-  note "Source platform architecture: ${DOCKER_DEFAULT_PLATFORM}"
-fi
-
 # Normalize image - add ":latest" if tag was not provided. A registry port
 # also follows a ':', so only the last path component is checked for a tag.
 destination_image_basename="${DESTINATION_IMAGE##*/}"
 [ -n "${destination_image_basename##*:*}" ] && DESTINATION_IMAGE="${DESTINATION_IMAGE}:latest"
 note "Host platform: ${HOST_PLATFORM}"
+
+if [ -n "${DOCKER_DEFAULT_PLATFORM}" ]; then
+  note "Container platform: ${DOCKER_DEFAULT_PLATFORM}"
+fi
+
 note "Destination image: ${DESTINATION_IMAGE}"
 note "Destination platform(s): ${DESTINATION_PLATFORMS}"
 
@@ -293,19 +340,21 @@ if [ -n "${DST_IMAGE:-}" ]; then
 fi
 
 if [ -f ".dockerignore" ]; then
-  task "Move .dockerignore to .dockerignore.bak"
+  task "Move .dockerignore to .dockerignore.bak."
   mv .dockerignore .dockerignore.bak
+
   if [ ! -f ".dockerignore.bak" ]; then
-    fail "Unable to move .dockerignore to .dockerignore.bak"
+    fail "Unable to move .dockerignore to .dockerignore.bak."
     exit 1
   fi
-  pass "Moved .dockerignore to .dockerignore.bak"
+
+  pass "Moved .dockerignore to .dockerignore.bak."
 fi
 
-info "Stage 1: Produce database structure files from dump file"
+info "Stage 1: Import the database."
 
 task "Pull the base image ${BASE_IMAGE}."
-docker pull "${BASE_IMAGE}"
+run_logged pull docker pull "${BASE_IMAGE}"
 pass "Pulled the base image ${BASE_IMAGE}."
 
 import_file="${DB_FILE}"
@@ -314,27 +363,32 @@ import_file="${DB_FILE}"
 # log, so the queries run in another container whose export is imported.
 if [ "${SANITIZE_PROCEED}" = "1" ]; then
   start_container "${BASE_IMAGE}"
+
+  task "Read the checksums of the tables in the 'mysql' system database."
   system_tables_before_import="$(checksum_system_tables "${cid}")"
+  pass "Read the checksums of the tables in the 'mysql' system database."
+
   import_db "${cid}" "${DB_FILE}"
 
-  task "Sanitize database with queries from the ${SANITIZE_FILE} file."
   # The redirect fails on an unreadable file, so the step cannot pass without
   # reading it.
-  if ! docker exec -i "${cid}" /usr/bin/mysql --default-character-set=utf8mb4 <"${SANITIZE_FILE}"; then
-    fail "Unable to sanitize database with queries from the ${SANITIZE_FILE} file."
-    exit 1
-  fi
-  pass "Sanitized database with queries from the ${SANITIZE_FILE} file."
+  task "Sanitize the database with the queries from the ${SANITIZE_FILE} file."
+  run_logged sanitize docker exec -i "${cid}" /usr/bin/mysql --default-character-set=utf8mb4 <"${SANITIZE_FILE}"
+  pass "Sanitized the database with the queries from the ${SANITIZE_FILE} file."
 
   # The export carries databases only, so changes the dump or the queries make
   # to these system tables would be missing from the image.
+  task "Check that the tables in the 'mysql' system database are unchanged."
   system_tables_after_sanitization="$(checksum_system_tables "${cid}")"
+
   if [ "${system_tables_after_sanitization}" != "${system_tables_before_import}" ]; then
     fail "The database dump or the sanitization queries change accounts, grants or other tables in the 'mysql' system database, which the sanitized export does not carry into the image; remove those statements."
     exit 1
   fi
 
-  task "Export sanitized database to the ${TMP_SANITIZED_DB_FILE} file."
+  pass "Checked that the tables in the 'mysql' system database are unchanged."
+
+  task "Export the sanitized database to the ${TMP_SANITIZED_DB_FILE} file."
   database_names="$(docker exec "${cid}" /usr/bin/mysql --skip-column-names --batch --raw -e "SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ('information_schema', 'mysql', 'performance_schema', 'sys');")"
 
   databases=()
@@ -344,11 +398,8 @@ if [ "${SANITIZE_PROCEED}" = "1" ]; then
 
   # The export holds database contents, so it is created with owner-only
   # permissions.
-  if ! (umask 077 && docker exec "${cid}" /usr/bin/mysqldump --routines --events --hex-blob --databases "${databases[@]}" >"${TMP_SANITIZED_DB_FILE}"); then
-    fail "Unable to export sanitized database to the ${TMP_SANITIZED_DB_FILE} file."
-    exit 1
-  fi
-  pass "Exported sanitized database to the ${TMP_SANITIZED_DB_FILE} file."
+  (umask 077 && docker exec "${cid}" /usr/bin/mysqldump --routines --events --hex-blob --databases "${databases[@]}" >"${TMP_SANITIZED_DB_FILE}" 2>>"${LOG_DIR}/export.log")
+  pass "Exported the sanitized database to the ${TMP_SANITIZED_DB_FILE} file."
 
   stop_container "${cid}"
   import_file="${TMP_SANITIZED_DB_FILE}"
@@ -361,9 +412,9 @@ if [ "${SANITIZE_PROCEED}" = "1" ]; then
   rm -f "${TMP_SANITIZED_DB_FILE}"
 fi
 
-task "Update permissions on the seeded database files."
+task "Update the permissions of the database files."
 docker exec "${cid}" bash -c "chown -R mysql:mysql /home/db-data && /bin/fix-permissions /home/db-data" || true
-pass "Updated permissions on the seeded database files."
+pass "Updated the permissions of the database files."
 
 # A clean shutdown writes all changes to the data files, so the copy does not
 # rely on crash recovery. Flushing a large buffer pool outlasts the default
@@ -372,16 +423,22 @@ task "Stop the database server."
 docker stop -t 600 "${cid}" >/dev/null
 pass "Stopped the database server."
 
-task "Copy expanded database files to host"
+task "Copy the database files to the host."
 docker cp "${cid}":/home/db-data/. "${TMP_STRUCTURE_DIR}/layer-1/" >/dev/null
-[ ! -d "${TMP_STRUCTURE_DIR}/layer-1/mysql" ] && fail "Unable to copy expanded database files to host" && ls -al "${TMP_STRUCTURE_DIR}/layer-1" && exit 1
-pass "Copied expanded database files to host"
+
+if [ ! -d "${TMP_STRUCTURE_DIR}/layer-1/mysql" ]; then
+  fail "The copied database files have no 'mysql' system database."
+  ls -al "${TMP_STRUCTURE_DIR}/layer-1"
+  exit 1
+fi
+
+pass "Copied the database files to the host."
 
 stop_container "${cid}"
 
-info "Stage 2: Build image"
+info "Stage 2: Build the image."
 
-task "Spread database files across image layers."
+task "Spread the database files across image layers."
 
 # Lines of '<size> ./<path>', largest first and then by path, so the same
 # files always give the same layers. The 'total' lines of 'wc' are skipped.
@@ -456,20 +513,29 @@ for ((layer = 1; layer <= layer_count; layer++)); do
 done
 pass "Spread ${total_bytes} bytes of database files across ${used_layers} image layer(s)."
 
-task "Build image ${DESTINATION_IMAGE} for ${DESTINATION_PLATFORMS} platform(s) from ${BASE_IMAGE}."
+task "Build the image ${DESTINATION_IMAGE} for the ${DESTINATION_PLATFORMS} platform(s) from the base image ${BASE_IMAGE}."
 printf '%s\n' "${dockerfile}" | docker buildx build --no-cache --build-arg="BASE_IMAGE=${BASE_IMAGE}" --platform "${DESTINATION_PLATFORMS}" --tag "${DESTINATION_IMAGE}" --push -f - .
-pass "Built image ${DESTINATION_IMAGE} for ${DESTINATION_PLATFORMS} platform(s) from ${BASE_IMAGE}."
+pass "Built the image ${DESTINATION_IMAGE} for the ${DESTINATION_PLATFORMS} platform(s) from the base image ${BASE_IMAGE}."
 
-info "Stage 3: Test image"
+info "Stage 3: Test the image."
 
 # A build that pushes does not always update the local image with that tag,
 # so a stale local image would be tested instead of the pushed one.
 task "Pull the image ${DESTINATION_IMAGE}."
-docker pull "${DESTINATION_IMAGE}"
+run_logged pull docker pull "${DESTINATION_IMAGE}"
 pass "Pulled the image ${DESTINATION_IMAGE}."
 
 start_container "${DESTINATION_IMAGE}" 1000
-assert_db_was_imported "${cid}" 1000
+
+task "Check the imported database in the image ${DESTINATION_IMAGE}."
+
+if ! db_has_tables "${cid}" 1000; then
+  fail "The image ${DESTINATION_IMAGE} has no imported tables."
+  exit 1
+fi
+
+pass "Checked the imported database in the image ${DESTINATION_IMAGE}."
+
 stop_container "${cid}"
 
 restore_dockerignore

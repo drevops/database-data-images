@@ -34,9 +34,9 @@ load _helper
   echo "SET NAMES utf8mb4;" >"${BUILD_DIR}/no-tables.sql"
   run ./mariadb/seed.mariadb.sh "${BUILD_DIR}/no-tables.sql" "${destination_image}"
   assert_failure
-  assert_output_contains "Imported database does not exist in container"
-  assert_output_not_contains "Imported database exists."
-  assert_output_not_contains "Stage 2: Build image"
+  assert_output_contains "[FAIL] The ${BUILD_DIR}/no-tables.sql file created no tables in container"
+  assert_output_not_contains "Imported the database from the ${BUILD_DIR}/no-tables.sql file."
+  assert_output_not_contains "Stage 2:"
 
   substep "Assert that the container holding the imported database was removed."
   run docker ps --all --quiet --filter "ancestor=${BASE_IMAGE}"
@@ -190,8 +190,8 @@ assert_upgrade_on_request() {
   echo "UPDATE missing_table SET mail = NULL;" >"${BUILD_DIR}/broken.sql"
   run env SANITIZE_FILE="${BUILD_DIR}/broken.sql" ./mariadb/seed.mariadb.sh "${file}" "${destination_image}"
   assert_failure
-  assert_output_contains "Unable to sanitize database with queries from the ${BUILD_DIR}/broken.sql file."
-  assert_output_not_contains "Stage 2: Build image"
+  assert_output_contains "[FAIL] Unable to sanitize the database with the queries from the ${BUILD_DIR}/broken.sql file."
+  assert_output_not_contains "Stage 2:"
 
   substep "Assert that the container holding the unsanitized database was removed."
   run docker ps --all --quiet --filter "ancestor=${BASE_IMAGE}"
@@ -205,7 +205,7 @@ assert_upgrade_on_request() {
   run ./mariadb/seed.mariadb.sh "${BUILD_DIR}/db-accounts.sql" "${destination_image}"
   assert_failure
   assert_output_contains "The database dump or the sanitization queries change accounts, grants or other tables in the 'mysql' system database, which the sanitized export does not carry into the image; remove those statements."
-  assert_output_not_contains "Stage 2: Build image"
+  assert_output_not_contains "Stage 2:"
 
   step "Assert seeding stops before building the image when the dump changes the time zone tables."
 
@@ -214,23 +214,23 @@ assert_upgrade_on_request() {
   run ./mariadb/seed.mariadb.sh "${BUILD_DIR}/db-time-zones.sql" "${destination_image}"
   assert_failure
   assert_output_contains "The database dump or the sanitization queries change accounts, grants or other tables in the 'mysql' system database, which the sanitized export does not carry into the image; remove those statements."
-  assert_output_not_contains "Stage 2: Build image"
+  assert_output_not_contains "Stage 2:"
 
   step "Assert seeding stops before building the image when the sanitization queries grant a database privilege."
 
   echo "GRANT SELECT ON drupal.* TO 'root'@'localhost';" >"${BUILD_DIR}/grant.sql"
   run env SANITIZE_FILE="${BUILD_DIR}/grant.sql" ./mariadb/seed.mariadb.sh "${file}" "${destination_image}"
   assert_failure
-  assert_output_contains "Sanitized database with queries from the ${BUILD_DIR}/grant.sql file."
+  assert_output_contains "Sanitized the database with the queries from the${BUILD_DIR}/grant.sql file."
   assert_output_contains "The database dump or the sanitization queries change accounts, grants or other tables in the 'mysql' system database, which the sanitized export does not carry into the image; remove those statements."
-  assert_output_not_contains "Stage 2: Build image"
+  assert_output_not_contains "Stage 2:"
 
   step "Assert seeding with sanitization works."
 
   run ./mariadb/seed.mariadb.sh "${file}" "${destination_image}"
   assert_success
   assert_output_contains "Sanitization: enabled; the queries from ./scripts/sanitize.sql run before the database is captured."
-  assert_output_contains "Sanitized database with queries from the ./scripts/sanitize.sql file."
+  assert_output_contains "Sanitized the database with the queries from the./scripts/sanitize.sql file."
   assert_file_not_exists .db-sanitized.sql
 
   substep "Start container from the seeded image ${destination_image}."
@@ -274,7 +274,7 @@ assert_upgrade_on_request() {
   run ./mariadb/seed.mariadb.sh "${BUILD_DIR}/db.sql" "myorg/myimage"
   assert_failure
   assert_output_contains "No logs available to display."
-  assert_output_contains "Restored .dockerignore from .dockerignore.bak"
+  assert_output_contains "Restored .dockerignore from .dockerignore.bak."
   assert_file_exists .dockerignore
   assert_file_not_exists .dockerignore.bak
 }
@@ -390,6 +390,85 @@ seed_mariadb_stage3_calls() {
   assert_output "before-copy=stop -t 600 fake-container locks=0"
 }
 
+@test "Every task ends with a pass or a failure" {
+  mock_docker="$(mock_command "docker")"
+  mock_docker_seeding "${mock_docker}"
+
+  cp "${BATS_TEST_DIRNAME}/fixtures/db.sql" "${BUILD_DIR}/db.sql"
+  cp "${BATS_TEST_DIRNAME}/fixtures/sanitize.sql" "${BUILD_DIR}/sanitize.sql"
+  echo ".db-structure" >.dockerignore
+
+  # Columns: the start of the failing Docker call, SANITIZE_PROCEED and the
+  # expected output.
+  # shellcheck disable=SC2034
+  TEST_CASES=(
+    "" "0" "tasks=closed last-fail=none"
+    "" "1" "tasks=closed last-fail=none"
+    "pull myorg/base" "0" "tasks=closed last-fail=[FAIL] Unable to pull the base image myorg/base:latest."
+    "run -d myorg/base" "0" "tasks=closed last-fail=[FAIL] Unable to start a container from the image myorg/base:latest."
+    "exec -i fake-container sh" "0" "tasks=closed last-fail=[FAIL] The database server did not start in container fake-contain."
+    "exec -i fake-container /usr/bin/mysql" "0" "tasks=closed last-fail=[FAIL] Unable to import the database from the ${BUILD_DIR}/db.sql file."
+    "exec fake-container /usr/bin/mysql --skip-column-names --batch -e CHECKSUM" "1" "tasks=closed last-fail=[FAIL] Unable to read the checksums of the tables in the 'mysql' system database."
+    "exec -i fake-container /usr/bin/mysql --default-character-set" "1" "tasks=closed last-fail=[FAIL] Unable to sanitize the database with the queries from the ${BUILD_DIR}/sanitize.sql file."
+    "exec fake-container /usr/bin/mysqldump" "1" "tasks=closed last-fail=[FAIL] Unable to export the sanitized database to the .db-sanitized.sql file."
+    "exec fake-container bash -c mysql_upgrade" "0" "tasks=closed last-fail=[FAIL] Unable to upgrade the database."
+    "stop -t 600" "0" "tasks=closed last-fail=[FAIL] Unable to stop the database server."
+    "cp" "0" "tasks=closed last-fail=[FAIL] Unable to copy the database files to the host."
+    "stop fake-container" "0" "tasks=closed last-fail=[FAIL] Unable to stop and remove container fake-contain."
+    "buildx" "0" "tasks=closed last-fail=[FAIL] Unable to build the image myorg/myimage:latest for the linux/amd64 platform(s) from the base image myorg/base:latest."
+    "pull myorg/myimage" "0" "tasks=closed last-fail=[FAIL] Unable to pull the image myorg/myimage:latest."
+    "run --user=1000" "0" "tasks=closed last-fail=[FAIL] Unable to start a container from the image myorg/myimage:latest."
+  )
+  dataprovider_run "seed_mariadb_task_results" 3 assert_output
+}
+
+seed_mariadb_task_results() {
+  seed_task_results ./mariadb/seed.mariadb.sh "${1}" "${2}"
+}
+
+@test "Seeding prints a result for each task in order" {
+  mock_docker="$(mock_command "docker")"
+  mock_docker_seeding "${mock_docker}"
+
+  cp "${BATS_TEST_DIRNAME}/fixtures/db.sql" "${BUILD_DIR}/db.sql"
+
+  run seed_status_lines ./mariadb/seed.mariadb.sh
+  assert_success
+  assert_output "[INFO] Started database seeding.
+[INFO] Stage 1: Import the database.
+[TASK] Pull the base image myorg/base:latest.
+[ OK ] Pulled the base image myorg/base:latest.
+[TASK] Start a container from the image myorg/base:latest.
+[ OK ] Started container fake-contain from the image myorg/base:latest.
+[TASK] Import the database from the ${BUILD_DIR}/db.sql file.
+[ OK ] Imported the database from the ${BUILD_DIR}/db.sql file.
+[TASK] Upgrade the database.
+[ OK ] Upgraded the database.
+[TASK] Update the permissions of the database files.
+[ OK ] Updated the permissions of the database files.
+[TASK] Stop the database server.
+[ OK ] Stopped the database server.
+[TASK] Copy the database files to the host.
+[ OK ] Copied the database files to the host.
+[TASK] Stop and remove container fake-contain.
+[ OK ] Stopped and removed container fake-contain.
+[INFO] Stage 2: Build the image.
+[TASK] Spread the database files across image layers.
+[ OK ] Spread 0 bytes of database files across 1 image layer(s).
+[TASK] Build the image myorg/myimage:latest for the linux/amd64 platform(s) from the base image myorg/base:latest.
+[ OK ] Built the image myorg/myimage:latest for the linux/amd64 platform(s) from the base image myorg/base:latest.
+[INFO] Stage 3: Test the image.
+[TASK] Pull the image myorg/myimage:latest.
+[ OK ] Pulled the image myorg/myimage:latest.
+[TASK] Start a container from the image myorg/myimage:latest.
+[ OK ] Started container fake-contain from the image myorg/myimage:latest.
+[TASK] Check the imported database in the image myorg/myimage:latest.
+[ OK ] Checked the imported database in the image myorg/myimage:latest.
+[TASK] Stop and remove container fake-contain.
+[ OK ] Stopped and removed container fake-contain.
+[INFO] Finished database seeding."
+}
+
 @test "Sanitization is validated and announced before seeding starts" {
   # Every Docker call fails, so seeding stops after printing its settings.
   mock_docker="$(mock_command "docker")"
@@ -466,9 +545,9 @@ seed_failing_at() {
   seed_output="$(SANITIZE_PROCEED=1 SANITIZE_FILE="${BUILD_DIR}/sanitize.sql" TEST_FAILING_CALL="${1}" ./mariadb/seed.mariadb.sh "${BUILD_DIR}/db.sql" "myorg/myimage" 2>&1)"
 
   local failure="none"
-  if [[ ${seed_output} == *"Unable to export sanitized database to the .db-sanitized.sql file."* ]]; then
+  if [[ ${seed_output} == *"Unable to export the sanitized database to the .db-sanitized.sql file."* ]]; then
     failure="export"
-  elif [[ ${seed_output} == *"MySQL service did not start successfully."* ]]; then
+  elif [[ ${seed_output} == *"The database server did not start in container"* ]]; then
     failure="service"
   fi
 
@@ -562,10 +641,10 @@ EOF
   # and the expected output.
   # shellcheck disable=SC2034
   TEST_CASES=(
-    "" "users" "Database system tables are not present in container fake-container"
-    "user_variables" "" "Imported database does not exist in container fake-container"
-    "user_variables" "users" "Imported database exists."
-    "user_variables" "categories" "Imported database exists."
+    "" "users" "[FAIL] The database system tables are not present in container fake-contain."
+    "user_variables" "" "[FAIL] The ${BUILD_DIR}/db.sql file created no tables in container fake-contain."
+    "user_variables" "users" "[ OK ] Imported the database from the ${BUILD_DIR}/db.sql file."
+    "user_variables" "categories" "[ OK ] Imported the database from the ${BUILD_DIR}/db.sql file."
   )
   dataprovider_run "seed_with_tables" 3
 }
@@ -587,7 +666,7 @@ seed_with_tables() {
   mock_command "mv" >/dev/null
   run ./mariadb/seed.mariadb.sh "${BUILD_DIR}/db.sql" "myorg/myimage"
   assert_failure
-  assert_output_contains "Unable to move .dockerignore to .dockerignore.bak"
+  assert_output_contains "Unable to move .dockerignore to .dockerignore.bak."
   assert_file_exists .dockerignore
 
   step "Assert that seeding reports a .dockerignore that is not restored."
@@ -599,7 +678,7 @@ EOF
   mock_set_status "${mock_mv}" 0 2
   run ./mariadb/seed.mariadb.sh "${BUILD_DIR}/db.sql" "myorg/myimage"
   assert_failure
-  assert_output_contains "Unable to restore .dockerignore from .dockerignore.bak"
+  assert_output_contains "Unable to restore .dockerignore from .dockerignore.bak."
   assert_file_exists .dockerignore.bak
 }
 
@@ -620,7 +699,7 @@ EOF
   # container logs were collected.
   run env LOG_IS_VERBOSE=1 ./mariadb/seed.mariadb.sh "${BUILD_DIR}/db.sql" "myorg/myimage"
   assert_failure
-  assert_output_contains "Unable to copy expanded database files to host"
+  assert_output_contains "The copied database files have no 'mysql' system database."
   assert_output_contains "Fake container log line."
   assert_output_contains "No logs available to display."
   assert_file_contains ".logs/fake-container.log" "Fake container log line."
