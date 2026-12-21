@@ -301,7 +301,10 @@ stop_container() {
 info "Started database seeding."
 
 rm -Rf "${LOG_DIR}" >/dev/null
-mkdir -p "${LOG_DIR}" >/dev/null
+
+# Client errors in the logs can quote values from the dump, so only the owner
+# can open the log directory.
+(umask 077 && mkdir -p "${LOG_DIR}")
 
 rm -Rf "${TMP_STRUCTURE_DIR}" >/dev/null
 mkdir -p "${TMP_STRUCTURE_DIR}/layer-1" >/dev/null

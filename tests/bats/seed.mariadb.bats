@@ -467,6 +467,9 @@ seed_mariadb_task_results() {
 [TASK] Stop and remove container fake-contain.
 [ OK ] Stopped and removed container fake-contain.
 [INFO] Finished database seeding."
+
+  substep "Assert that only the owner can open the log directory."
+  assert_equal ".logs" "$(find .logs -maxdepth 0 -perm 700)"
 }
 
 @test "Sanitization is validated and announced before seeding starts" {
