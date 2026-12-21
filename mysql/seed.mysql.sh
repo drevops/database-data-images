@@ -221,6 +221,25 @@ run_logged() {
   return "${PIPESTATUS[0]}"
 }
 
+# Runs the command in the other arguments with its output written to the file
+# in the first argument, and its errors sent to 'log_output' for the log file
+# named in the second argument. Returns the status of the command.
+run_logged_to_file() {
+  local output_file="${1}"
+  local log_name="${2}"
+  local status
+  shift 2
+
+  # The command's output goes to descriptor 3, so only its errors reach the
+  # pipe, and the pipe finishes before the logs are read.
+  {
+    "$@" 2>&1 >&3 | log_output "${log_name}" >&2
+    status="${PIPESTATUS[0]}"
+  } 3>"${output_file}"
+
+  return "${status}"
+}
+
 wait_for_db_service() {
   local status=0
 
@@ -409,7 +428,7 @@ if [ "${SANITIZE_PROCEED}" = "1" ]; then
 
   # The export holds database contents, so it is created with owner-only
   # permissions.
-  (umask 077 && docker exec "${cid}" /usr/bin/mysqldump --routines --events --hex-blob --databases "${databases[@]}" >"${TMP_SANITIZED_DB_FILE}" 2> >(log_output export >&2))
+  (umask 077 && run_logged_to_file "${TMP_SANITIZED_DB_FILE}" export docker exec "${cid}" /usr/bin/mysqldump --routines --events --hex-blob --databases "${databases[@]}")
   pass "Exported the sanitized database to the ${TMP_SANITIZED_DB_FILE} file."
 
   stop_container "${cid}"

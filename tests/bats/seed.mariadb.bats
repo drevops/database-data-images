@@ -708,7 +708,7 @@ EOF
   assert_file_contains ".logs/fake-container.log" "Fake container log line."
 }
 
-@test "Export errors are shown and logged when LOG_IS_VERBOSE is set" {
+@test "Export errors are logged and shown with and without LOG_IS_VERBOSE" {
   mock_docker="$(mock_command "docker")"
   # The export fails with an error, and every other call prints what the
   # system tables and import checks look for.
@@ -726,6 +726,14 @@ EOF
   cp "${BATS_TEST_DIRNAME}/fixtures/db.sql" "${BUILD_DIR}/db.sql"
   cp "${BATS_TEST_DIRNAME}/fixtures/sanitize.sql" "${BUILD_DIR}/sanitize.sql"
 
+  substep "Assert that the failure cleanup prints the export log."
+  run env SANITIZE_PROCEED=1 SANITIZE_FILE="${BUILD_DIR}/sanitize.sql" ./mariadb/seed.mariadb.sh "${BUILD_DIR}/db.sql" "myorg/myimage"
+  assert_failure
+  assert_output_contains "[FAIL] Unable to export the sanitized database to the .db-sanitized.sql file."
+  assert_output_contains "--- Displaying .logs/export.log ---"
+  assert_output_contains "Fake export error."
+
+  substep "Assert that verbose seeding prints the export error as it happens."
   run env LOG_IS_VERBOSE=1 SANITIZE_PROCEED=1 SANITIZE_FILE="${BUILD_DIR}/sanitize.sql" ./mariadb/seed.mariadb.sh "${BUILD_DIR}/db.sql" "myorg/myimage"
   assert_failure
   assert_output_contains "Fake export error."
