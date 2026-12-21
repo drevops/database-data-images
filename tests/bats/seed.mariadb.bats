@@ -64,6 +64,11 @@ load _helper
 
   wait_mysql "${cid}"
 
+  substep "Assert that the server started from the captured data files without crash recovery."
+  run docker logs "${cid}"
+  assert_success
+  assert_output_not_contains "crash recovery"
+
   substep "Assert that data was captured into the new image."
   run docker exec --user 1000 "${cid}" /usr/bin/mysql -e "USE drupal; SHOW TABLES;" drupal
   assert_success
@@ -372,6 +377,17 @@ seed_to_destination() {
 
 seed_mariadb_stage3_calls() {
   seed_stage3_calls ./mariadb/seed.mariadb.sh "${mock_docker}" "${1}"
+}
+
+@test "The database server stops before its data files are copied" {
+  mock_docker="$(mock_command "docker")"
+  mock_docker_seeding "${mock_docker}"
+
+  cp "${BATS_TEST_DIRNAME}/fixtures/db.sql" "${BUILD_DIR}/db.sql"
+
+  run seed_copy_calls ./mariadb/seed.mariadb.sh "${mock_docker}"
+  assert_success
+  assert_output "before-copy=stop -t 600 fake-container locks=0"
 }
 
 @test "Sanitization is validated and announced before seeding starts" {
