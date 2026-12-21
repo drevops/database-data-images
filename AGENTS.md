@@ -51,6 +51,8 @@ Until 1 March 2027, each release and canary build also pushes the MariaDB image 
    - Copies the data directory to `TMP_STRUCTURE_DIR/layer-1`, which keeps every directory; files moved to other layers go to `layer-2` onward
    - Sets group 0 permissions on the host and copies each layer with `COPY --chown=mysql:0`; a `RUN` that changes permissions after the `COPY` would store every file twice
    - Uses `docker buildx` to push directly to registry during build
+   - Prints each step as a `[TASK]` in the imperative, closed by 1 `[ OK ]` in the past tense or 1 `[FAIL]`; `[INFO]` marks the start of each stage and the end of seeding, and `note` lines add detail inside a task. When a command fails while a task is open, the exit trap prints `[FAIL] Unable to <task>`, so every task starts with a verb
+   - Writes the output of `docker pull`, `mysql_upgrade` and the `mysql` client to log files in `LOG_DIR`, shown when seeding fails or as it runs with `LOG_IS_VERBOSE`; `docker buildx` progress stays on screen
    - `seed.mysql.sh` differs from `seed.mariadb.sh` in these ways: the port check uses Bash's `/dev/tcp` because the image has no `nc`; the system table check reads `performance_schema`; the checksums cover MySQL's account tables and a `NULL` checksum stops seeding; there's no `mysql_upgrade` step, because the server upgrades on start
 
 ### Important Patterns
