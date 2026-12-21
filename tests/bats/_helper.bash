@@ -238,6 +238,37 @@ seed_stage3_calls() {
   echo "status=${status} calls=${joined%;}"
 }
 
+# Runs the seed script in the first argument to 'myorg/myimage' with the
+# Docker mock in the second argument. Prints the Docker call made right before
+# the data directory is copied, and the count of earlier calls that take a
+# read lock.
+seed_copy_calls() {
+  local first_call
+  first_call="$(($(mock_get_call_num "${2}") + 1))"
+
+  "${1}" "${BUILD_DIR}/db.sql" "myorg/myimage" >/dev/null 2>&1 || true
+
+  local previous="none"
+  local locks=0
+  local n args
+  for ((n = first_call; n <= $(mock_get_call_num "${2}"); n++)); do
+    args="$(mock_get_call_args "${2}" "${n}")"
+
+    if [[ ${args} == "cp fake-container:/home/db-data/. "* ]]; then
+      echo "before-copy=${previous} locks=${locks}"
+      return
+    fi
+
+    if [[ ${args} == *"READ LOCK"* ]]; then
+      locks=$((locks + 1))
+    fi
+
+    previous="${args}"
+  done
+
+  echo "before-copy=missing locks=${locks}"
+}
+
 host_platform() {
   case "$(uname -m)" in
     x86_64) echo "linux/amd64" ;;
