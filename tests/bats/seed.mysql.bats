@@ -386,6 +386,7 @@ seed_mysql_stage3_calls() {
     "exec -i fake-container /usr/bin/mysql" "0" "tasks=closed last-fail=[FAIL] Unable to import the database from the ${BUILD_DIR}/db.sql file."
     "exec fake-container /usr/bin/mysql --skip-column-names --batch -e CHECKSUM" "1" "tasks=closed last-fail=[FAIL] Unable to read the checksums of the tables in the 'mysql' system database."
     "exec -i fake-container /usr/bin/mysql --default-character-set" "1" "tasks=closed last-fail=[FAIL] Unable to sanitize the database with the queries from the ${BUILD_DIR}/sanitize.sql file."
+    "exec fake-container /usr/bin/mysql --skip-column-names --batch --raw -e SELECT" "1" "tasks=closed last-fail=[FAIL] Unable to export the sanitized database to the .db-sanitized.sql file."
     "exec fake-container /usr/bin/mysqldump" "1" "tasks=closed last-fail=[FAIL] Unable to export the sanitized database to the .db-sanitized.sql file."
     "stop -t 600" "0" "tasks=closed last-fail=[FAIL] Unable to stop the database server."
     "cp" "0" "tasks=closed last-fail=[FAIL] Unable to copy the database files to the host."
@@ -393,6 +394,8 @@ seed_mysql_stage3_calls() {
     "buildx" "0" "tasks=closed last-fail=[FAIL] Unable to build the image myorg/myimage:latest for the linux/amd64 platform(s) from the base image myorg/base:latest."
     "pull myorg/myimage" "0" "tasks=closed last-fail=[FAIL] Unable to pull the image myorg/myimage:latest."
     "run --user=1000" "0" "tasks=closed last-fail=[FAIL] Unable to start a container from the image myorg/myimage:latest."
+    "exec --user=1000 fake-container /usr/bin/mysql --skip-column-names" "0" "tasks=closed last-fail=[FAIL] The image myorg/myimage:latest has no imported tables."
+    "stop -t 600|rm -f -v" "0" "tasks=closed last-fail=[FAIL] Unable to remove container fake-contain."
   )
   dataprovider_run "seed_mysql_task_results" 3 assert_output
 }
@@ -753,12 +756,40 @@ EOF
     "auto" "4000" "1=drupal/node.ibd 2=drupal/users.ibd,mysql/empty.ibd 3=drupal/a b.ibd,drupal/cache.ibd copies=1,2,3 other=0 empty-dir=layer-1 group-rw=yes dirs=770"
     "auto" "3000" "1=drupal/node.ibd 2=drupal/users.ibd 3=drupal/cache.ibd 4=drupal/a b.ibd,mysql/empty.ibd copies=1,2,3,4 other=0 empty-dir=layer-1 group-rw=yes dirs=770"
     "auto" "1" "1=drupal/node.ibd 2=drupal/users.ibd 3=drupal/cache.ibd 4=drupal/a b.ibd 5=mysql/empty.ibd copies=1,2,3,4,5 other=0 empty-dir=layer-1 group-rw=yes dirs=770"
+    "0" "" "seeding failed"
   )
   dataprovider_run "seed_mysql_with_layers" 3 assert_output
 }
 
 seed_mysql_with_layers() {
   seed_with_layers ./mysql/seed.mysql.sh "${1}" "${2}"
+}
+
+@test "Seeding stops when the database files cannot be spread across layers" {
+  mock_docker="$(mock_command "docker")"
+  # 'docker cp' creates 2 files in a directory that cannot be written, so the
+  # file that goes to layer 2 cannot be moved out of it.
+  mock_set_side_effect "${mock_docker}" - <<'EOF'
+case "${1}" in
+  run) echo "fake-container" ;;
+  cp)
+    mkdir -p .db-structure/layer-1/mysql .db-structure/layer-1/drupal
+    head -c 2000 /dev/zero >.db-structure/layer-1/drupal/node.ibd
+    head -c 1000 /dev/zero >.db-structure/layer-1/drupal/users.ibd
+    chmod a-w .db-structure/layer-1/drupal
+    ;;
+  *) echo "user_variables users" ;;
+esac
+EOF
+
+  cp "${BATS_TEST_DIRNAME}/fixtures/db.sql" "${BUILD_DIR}/db.sql"
+
+  run env DB_LAYERS=2 ./mysql/seed.mysql.sh "${BUILD_DIR}/db.sql" "myorg/myimage"
+  chmod -R u+w .db-structure
+  assert_failure
+  assert_output_contains "[TASK] Spread the database files across image layers."
+  assert_output_contains "[FAIL] Unable to spread the database files across image layers."
+  assert_output_not_contains "[TASK] Build the image"
 }
 
 @test "Layer settings are validated before seeding starts" {

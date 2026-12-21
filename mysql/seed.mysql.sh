@@ -212,17 +212,13 @@ run_logged() {
 run_logged_to_file() {
   local output_file="${1}"
   local log_name="${2}"
-  local status
   shift 2
 
-  # The command's output goes to descriptor 3, so only its errors reach the
-  # pipe, and the pipe finishes before the logs are read.
-  {
-    "$@" 2>&1 >&3 | log_output "${log_name}" >&2
-    status="${PIPESTATUS[0]}"
-  } 3>"${output_file}"
+  # Redirections apply left to right: errors go to the pipe, then the output
+  # goes to the file. The pipe finishes before the logs are read.
+  "$@" 2>&1 >"${output_file}" | log_output "${log_name}" >&2
 
-  return "${status}"
+  return "${PIPESTATUS[0]}"
 }
 
 wait_for_db_service() {
@@ -289,6 +285,15 @@ checksum_system_tables() {
   echo "${checksums}"
 }
 
+# Sets 'system_tables' to the checksums of the system tables in the container
+# in the first argument, and stops seeding when they can't be read.
+read_system_table_checksums() {
+  if ! system_tables="$(checksum_system_tables "${1}")"; then
+    fail "Unable to read the checksums of the tables in the 'mysql' system database."
+    exit 1
+  fi
+}
+
 # Sets 'cid' to the ID of the started container.
 start_container() {
   task "Start a container from the image ${1}."
@@ -327,6 +332,76 @@ stop_container() {
 
   running_cid=""
   pass "Stopped and removed container ${1:0:12}."
+}
+
+# Moves the database files from 'TMP_STRUCTURE_DIR/layer-1' into the layer
+# directories, and sets 'total_bytes', 'layer_count', 'layer_bytes' and
+# 'layer_files'. The caller checks the status, so each step returns on failure.
+spread_database_files() {
+  local file_sizes
+  local original_umask
+  local size
+  local file
+  local target
+  local layer
+
+  # Lines of '<size> ./<path>', largest first and then by path, so the same
+  # files always give the same layers. The 'total' lines of 'wc' are skipped.
+  file_sizes="$(cd "${TMP_STRUCTURE_DIR}/layer-1" && find . -type f -exec wc -c {} + | LC_ALL=C sort -k1,1nr -k2)" || return 1
+
+  total_bytes=0
+  while read -r size file; do
+    [[ ${file} != ./* ]] && continue
+    total_bytes=$((total_bytes + size))
+  done <<<"${file_sizes}"
+
+  if [ "${DB_LAYERS}" = "auto" ]; then
+    layer_count=$(((total_bytes + DB_LAYER_SIZE - 1) / DB_LAYER_SIZE))
+    if ((layer_count < 1)); then
+      layer_count=1
+    fi
+    if ((layer_count > 8)); then
+      layer_count=8
+    fi
+  else
+    layer_count="${DB_LAYERS}"
+  fi
+
+  layer_bytes=()
+  layer_files=()
+  for ((layer = 1; layer <= layer_count; layer++)); do
+    layer_bytes[layer]=0
+    layer_files[layer]=0
+  done
+
+  # Each file goes to the layer with the fewest bytes so far. Directories and
+  # other entries stay in layer 1, which keeps empty directories. Directories
+  # created for the other layers get the 770 mode the database directories
+  # have.
+  original_umask="$(umask)"
+  umask 007
+  while read -r size file; do
+    [[ ${file} != ./* ]] && continue
+
+    target=1
+    for ((layer = 2; layer <= layer_count; layer++)); do
+      if ((layer_bytes[layer] < layer_bytes[target])); then
+        target="${layer}"
+      fi
+    done
+
+    layer_bytes[target]=$((layer_bytes[target] + size))
+    layer_files[target]=$((layer_files[target] + 1))
+
+    if ((target > 1)); then
+      mkdir -p "${TMP_STRUCTURE_DIR}/layer-${target}/${file%/*}" && mv "${TMP_STRUCTURE_DIR}/layer-1/${file}" "${TMP_STRUCTURE_DIR}/layer-${target}/${file}" || return 1
+    fi
+  done <<<"${file_sizes}"
+  umask "${original_umask}"
+
+  # Changing permissions in the image would store every file a second time, so
+  # the permissions '/bin/fix-permissions' sets are set before the copy.
+  chmod -R g+rwX "${TMP_STRUCTURE_DIR}" || return 1
 }
 
 # ------------------------------------------------------------------------------
@@ -395,12 +470,8 @@ if [ "${SANITIZE_PROCEED}" = "1" ]; then
   start_container "${BASE_IMAGE}"
 
   task "Read the checksums of the tables in the 'mysql' system database."
-
-  if ! system_tables_before_import="$(checksum_system_tables "${cid}")"; then
-    fail "Unable to read the checksums of the tables in the 'mysql' system database."
-    exit 1
-  fi
-
+  read_system_table_checksums "${cid}"
+  system_tables_before_import="${system_tables}"
   pass "Read the checksums of the tables in the 'mysql' system database."
 
   import_db "${cid}" "${DB_FILE}"
@@ -419,13 +490,9 @@ if [ "${SANITIZE_PROCEED}" = "1" ]; then
   # The export carries databases only, so changes the dump or the queries make
   # to these system tables would be missing from the image.
   task "Check that the tables in the 'mysql' system database are unchanged."
+  read_system_table_checksums "${cid}"
 
-  if ! system_tables_after_sanitization="$(checksum_system_tables "${cid}")"; then
-    fail "Unable to read the checksums of the tables in the 'mysql' system database."
-    exit 1
-  fi
-
-  if [ "${system_tables_after_sanitization}" != "${system_tables_before_import}" ]; then
+  if [ "${system_tables}" != "${system_tables_before_import}" ]; then
     fail "The database dump or the sanitization queries change accounts, grants or other tables in the 'mysql' system database, which the sanitized export does not carry into the image; remove those statements."
     exit 1
   fi
@@ -501,68 +568,7 @@ info "Stage 2: Build the image."
 
 task "Spread the database files across image layers."
 
-# Lines of '<size> ./<path>', largest first and then by path, so the same
-# files always give the same layers. The 'total' lines of 'wc' are skipped.
-if ! file_sizes="$(cd "${TMP_STRUCTURE_DIR}/layer-1" && find . -type f -exec wc -c {} + | LC_ALL=C sort -k1,1nr -k2)"; then
-  fail "Unable to spread the database files across image layers."
-  exit 1
-fi
-
-total_bytes=0
-while read -r size file; do
-  [[ ${file} != ./* ]] && continue
-  total_bytes=$((total_bytes + size))
-done <<<"${file_sizes}"
-
-if [ "${DB_LAYERS}" = "auto" ]; then
-  layer_count=$(((total_bytes + DB_LAYER_SIZE - 1) / DB_LAYER_SIZE))
-  if ((layer_count < 1)); then
-    layer_count=1
-  fi
-  if ((layer_count > 8)); then
-    layer_count=8
-  fi
-else
-  layer_count="${DB_LAYERS}"
-fi
-
-layer_bytes=()
-layer_files=()
-for ((layer = 1; layer <= layer_count; layer++)); do
-  layer_bytes[layer]=0
-  layer_files[layer]=0
-done
-
-# Each file goes to the layer with the fewest bytes so far. Directories and
-# other entries stay in layer 1, which keeps empty directories. Directories
-# created for the other layers get the 770 mode the database directories have.
-original_umask="$(umask)"
-umask 007
-while read -r size file; do
-  [[ ${file} != ./* ]] && continue
-
-  target=1
-  for ((layer = 2; layer <= layer_count; layer++)); do
-    if ((layer_bytes[layer] < layer_bytes[target])); then
-      target="${layer}"
-    fi
-  done
-
-  layer_bytes[target]=$((layer_bytes[target] + size))
-  layer_files[target]=$((layer_files[target] + 1))
-
-  if ((target > 1)); then
-    if ! mkdir -p "${TMP_STRUCTURE_DIR}/layer-${target}/${file%/*}" || ! mv "${TMP_STRUCTURE_DIR}/layer-1/${file}" "${TMP_STRUCTURE_DIR}/layer-${target}/${file}"; then
-      fail "Unable to spread the database files across image layers."
-      exit 1
-    fi
-  fi
-done <<<"${file_sizes}"
-umask "${original_umask}"
-
-# Changing permissions in the image would store every file a second time, so
-# the permissions '/bin/fix-permissions' sets are set before the copy.
-if ! chmod -R g+rwX "${TMP_STRUCTURE_DIR}"; then
+if ! spread_database_files; then
   fail "Unable to spread the database files across image layers."
   exit 1
 fi

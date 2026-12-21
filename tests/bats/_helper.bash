@@ -196,12 +196,15 @@ seed_with_layers() {
 }
 
 # Sets the Docker mock in the argument to let seeding finish. A call whose
-# arguments start with TEST_FAILING_CALL fails, 'docker cp' creates the data
-# directory that Stage 1 checks for, and other calls print what the database
-# checks look for.
+# arguments start with 1 of the '|'-separated prefixes in TEST_FAILING_CALL
+# fails, 'docker cp' creates the data directory that Stage 1 checks for, and
+# other calls print what the database checks look for.
 mock_docker_seeding() {
   mock_set_side_effect "${1}" - <<'EOF'
-if [ -n "${TEST_FAILING_CALL:-}" ] && [[ "$*" == "${TEST_FAILING_CALL}"* ]]; then exit 1; fi
+IFS='|' read -r -a failing_calls <<<"${TEST_FAILING_CALL:-}"
+for failing_call in "${failing_calls[@]}"; do
+  if [ -n "${failing_call}" ] && [[ "$*" == "${failing_call}"* ]]; then exit 1; fi
+done
 case "${1}" in
   run) echo "fake-container" ;;
   cp) mkdir -p .db-structure/layer-1/mysql ;;
