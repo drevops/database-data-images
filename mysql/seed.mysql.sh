@@ -198,19 +198,27 @@ log_container() {
   fi
 }
 
-# Runs the command in the other arguments with its output appended to the log
-# file named in the first argument, and also printed when LOG_IS_VERBOSE is
-# set. Returns the status of the command.
-run_logged() {
-  local log_file="${LOG_DIR}/${1}.log"
-  shift
-
+# Appends the standard input to the log file named in the first argument, and
+# also prints it when LOG_IS_VERBOSE is set.
+log_output() {
   if [ -n "${LOG_IS_VERBOSE}" ]; then
-    "$@" 2>&1 | tee -a "${log_file}"
-    return "${PIPESTATUS[0]}"
+    tee -a "${LOG_DIR}/${1}.log"
+    return
   fi
 
-  "$@" >>"${log_file}" 2>&1
+  cat >>"${LOG_DIR}/${1}.log"
+}
+
+# Runs the command in the other arguments with its output sent to
+# 'log_output' for the log file named in the first argument. Returns the
+# status of the command.
+run_logged() {
+  local log_name="${1}"
+  shift
+
+  "$@" 2>&1 | log_output "${log_name}"
+
+  return "${PIPESTATUS[0]}"
 }
 
 wait_for_db_service() {
@@ -401,7 +409,7 @@ if [ "${SANITIZE_PROCEED}" = "1" ]; then
 
   # The export holds database contents, so it is created with owner-only
   # permissions.
-  (umask 077 && docker exec "${cid}" /usr/bin/mysqldump --routines --events --hex-blob --databases "${databases[@]}" >"${TMP_SANITIZED_DB_FILE}" 2>>"${LOG_DIR}/export.log")
+  (umask 077 && docker exec "${cid}" /usr/bin/mysqldump --routines --events --hex-blob --databases "${databases[@]}" >"${TMP_SANITIZED_DB_FILE}" 2> >(log_output export >&2))
   pass "Exported the sanitized database to the ${TMP_SANITIZED_DB_FILE} file."
 
   stop_container "${cid}"

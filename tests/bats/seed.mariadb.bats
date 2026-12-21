@@ -708,6 +708,31 @@ EOF
   assert_file_contains ".logs/fake-container.log" "Fake container log line."
 }
 
+@test "Export errors are shown and logged when LOG_IS_VERBOSE is set" {
+  mock_docker="$(mock_command "docker")"
+  # The export fails with an error, and every other call prints what the
+  # system tables and import checks look for.
+  mock_set_side_effect "${mock_docker}" - <<'EOF'
+if [[ "$*" == *mysqldump* ]]; then
+  echo "Fake export error." >&2
+  exit 1
+fi
+case "${1}" in
+  run) echo "fake-container" ;;
+  *) echo "user_variables users" ;;
+esac
+EOF
+
+  cp "${BATS_TEST_DIRNAME}/fixtures/db.sql" "${BUILD_DIR}/db.sql"
+  cp "${BATS_TEST_DIRNAME}/fixtures/sanitize.sql" "${BUILD_DIR}/sanitize.sql"
+
+  run env LOG_IS_VERBOSE=1 SANITIZE_PROCEED=1 SANITIZE_FILE="${BUILD_DIR}/sanitize.sql" ./mariadb/seed.mariadb.sh "${BUILD_DIR}/db.sql" "myorg/myimage"
+  assert_failure
+  assert_output_contains "Fake export error."
+  assert_output_contains "[FAIL] Unable to export the sanitized database to the .db-sanitized.sql file."
+  assert_file_contains ".logs/export.log" "Fake export error."
+}
+
 @test "Database files are spread across image layers by size" {
   mock_docker="$(mock_command "docker")"
   mock_docker_database_files "${mock_docker}"
